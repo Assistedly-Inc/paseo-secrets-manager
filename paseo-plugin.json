@@ -1,0 +1,9 @@
+{
+  "id": "bitwarden",
+  "name": "Secrets Manager",
+  "description": "Use host-approved Bitwarden Secrets Manager credentials without returning secret values.",
+  "requirements": {
+    "paseo": ">=0.19.1"
+  },
+  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]]
+}

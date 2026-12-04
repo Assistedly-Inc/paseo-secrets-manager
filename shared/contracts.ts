@@ -1,0 +1,72 @@
+import { defineRpc } from "@getpaseo/plugin";
+import { z } from "zod";
+import { envelopeSchema, ticketSchema } from "./sealing.js";
+
+export const secretId = z
+  .string()
+  .uuid()
+  .transform((value) => value.toLowerCase());
+export const actionName = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/);
+const revision = z.string().regex(/^[a-f0-9]{64}$/);
+const agentId = z.string().min(1).max(128);
+export const selection = z.object({ secretId, action: actionName }).strict();
+export type Selection = z.output<typeof selection>;
+const secretRows = z.array(
+  z.object({ secretId, name: z.string(), actions: z.array(actionName) }).strict(),
+);
+export const catalog = defineRpc({
+  name: "bitwarden.catalog",
+  input: z.object({}).strict(),
+  output: z.object({
+    connected: z.boolean(),
+    accessible: z.number().int(),
+    configured: z.number().int().nonnegative(),
+    secrets: secretRows,
+    entries: z.array(
+      selection.extend({
+        name: z.string(),
+        origin: z.string(),
+        method: z.enum(["GET", "HEAD", "POST"]),
+        url: z.string(),
+        auth: z.enum(["bearer", "basic", "api-key"]),
+        credentialIds: z.array(secretId).min(1).max(2),
+        revision,
+      }),
+    ),
+  }),
+});
+export const listSecrets = defineRpc({
+  name: "bitwarden.secrets.list",
+  input: z.object({}).strict(),
+  output: z.object({
+    secrets: secretRows.nullable(),
+  }),
+});
+export const listApprovals = defineRpc({
+  name: "bitwarden.approvals.list",
+  input: z.object({ agentId }).strict(),
+  output: z.object({
+    approvals: z.array(selection.extend({ expiresAt: z.number(), used: z.boolean().optional() })),
+  }),
+});
+export const approve = defineRpc({
+  name: "bitwarden.approvals.add",
+  input: selection.extend({ agentId, revision }),
+  output: z.object({ expiresAt: z.number() }),
+});
+export const revoke = defineRpc({
+  name: "bitwarden.approvals.revoke",
+  input: selection.extend({ agentId }),
+  output: z.object({ revoked: z.boolean() }),
+});
+
+export const beginMachineToken = defineRpc({
+  name: "bitwarden.machine-token.begin",
+  input: z.object({}).strict(),
+  output: ticketSchema,
+});
+export const saveMachineToken = defineRpc({
+  name: "bitwarden.machine-token.save",
+  input: z.object({ ticketId: z.string().uuid(), envelope: envelopeSchema }).strict(),
+  output: z.object({ accessible: z.number().int(), secrets: secretRows }).strict(),
+});

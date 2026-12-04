@@ -1,0 +1,32 @@
+import { expect, test } from "vitest";
+import { matchingSecrets, replaceMention, trailingMention } from "../client/secret-refs.js";
+
+const firecrawl = { name: "Firecrawl API key", secretId: "07fa3545-e43b-41c3-9df1-8259ee5344eb" };
+const github = { name: "GitHub", secretId: "a33ffcb5-3534-4a2d-9e4f-adac6e29ce47" };
+
+test("search finds accessible credentials by name or ID without action configuration", () => {
+  expect(matchingSecrets([github, firecrawl], "  FIRECRAWL ")).toEqual([firecrawl]);
+  expect(matchingSecrets([github, firecrawl], "5344EB")).toEqual([firecrawl]);
+});
+
+test("an @ suggestion replaces only the trailing query and inserts only the UUID", () => {
+  const draft = "Use @file for context. Then use @Firecrawl";
+  expect(trailingMention("@")).toEqual({ query: "", start: 0 });
+  expect(trailingMention(draft)?.query).toBe("Firecrawl");
+  expect(replaceMention(draft, draft, firecrawl.secretId)).toBe(
+    `Use @file for context. Then use ${firecrawl.secretId} `,
+  );
+  expect(replaceMention(`${draft} updated`, draft, firecrawl.secretId)).toBeNull();
+});
+
+test("emails, paths, and mentions not at the end of a draft do not trigger search", () => {
+  for (const prompt of [
+    "person@example",
+    "Use @src/index.ts",
+    "@firecrawl ",
+    "@firecrawl\n",
+    "@firecrawl later",
+  ]) {
+    expect(trailingMention(prompt)).toBeNull();
+  }
+});

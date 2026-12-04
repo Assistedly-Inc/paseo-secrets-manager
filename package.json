@@ -1,0 +1,58 @@
+{
+  "name": "paseo-plugin-bitwarden",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Use host-approved Bitwarden Secrets Manager credentials without returning secret values.",
+  "homepage": "https://github.com/Assistedly-Inc/paseo-secrets-manager#readme",
+  "bugs": {
+    "url": "https://github.com/Assistedly-Inc/paseo-secrets-manager/issues"
+  },
+  "license": "Apache-2.0",
+  "author": "Zhou Yurui",
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/Assistedly-Inc/paseo-secrets-manager.git"
+  },
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "index.server.ts",
+    "index.client.tsx",
+    "client/",
+    "shared/",
+    "server/"
+  ],
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --bail=1",
+    "lint": "oxlint",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check ."
+  },
+  "dependencies": {
+    "@napi-rs/keyring": "2.1.2",
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.2.0",
+    "@scure/base": "2.2.0",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.19.1",
+    "@types/node": "^20.9.0",
+    "@types/react": "^19.1.0",
+    "oxfmt": "0.46.0",
+    "oxlint": "1.61.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "vitest": "4.1.7"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

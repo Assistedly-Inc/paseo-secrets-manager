@@ -1,0 +1,46 @@
+# Secrets Manager for Paseo
+
+Select a Secrets Manager credential by name or ID and approve one configured HTTPS action for the current chat. The bot sees the approved primary ID and action name, not the credential values. Approvals are held in memory for 10 minutes and can be revoked from the picker. Archiving the chat or reloading the plugin clears its approvals. A secret ID is not a credential and does not confer access by itself.
+
+## Host setup
+
+Install the official [Bitwarden Secrets Manager CLI](https://bitwarden.com/help/secrets-manager-cli/) on the macOS or Linux Paseo daemon host. Use a dedicated Secrets Manager machine account with read-only access to the smallest necessary project. The plugin uses `bws` to access the Bitwarden API; it does not support personal vaults.
+
+Open the plugin's **Bitwarden connection** settings. Paste the machine-account access token into **Machine access token** and click **Connect**. The app encrypts the submission, the daemon verifies it using `bws`, and the verified token is saved in the daemon user's macOS Keychain or Linux Secret Service. The credential store must be available to the daemon and unlocked. On macOS, install standalone Node.js 22 or later in `/opt/homebrew/bin/node`, `/usr/local/bin/node`, or `/usr/bin/node`. The plugin uses it to access Keychain because the Paseo desktop runtime cannot load the native Keychain module directly. The token is never stored in Paseo's database, plugin settings, or a plugin file, and the field cannot retrieve a saved token. Saving a new token clears existing approvals. If you used the older plaintext `access-token` file, it is no longer read; remove it after verifying the new setup and rotate that token if it was exposed.
+
+After connecting, filter the accessible secrets by name and select a row. The screen shows metadata only, and reopening it uses the saved machine token. Selecting a secret does not create an action or approve credential use.
+
+To enable secret use in chats, create `actions.json` under `$PASEO_HOME/plugin-state/bitwarden/` (default `~/.paseo/plugin-state/bitwarden/`). Use mode `0700` for the directory and `0600` for the file, owned by the daemon user. This file is optional for verifying the token when `bws` is at `/usr/local/bin/bws` and you use the default Bitwarden server. The following example uses an illustrative UUID and URL, not a live service:
+
+```json
+{
+  "cli": "/usr/local/bin/bws",
+  "actions": {
+    "check-service": {
+      "secretId": "07fa3545-e43b-41c3-9df1-8259ee5344eb",
+      "url": "https://example.com/health",
+      "method": "HEAD"
+    }
+  }
+}
+```
+
+Set the actual absolute `bws` path, secret UUID, and trusted HTTPS destination. The optional `serverUrl` selects another Bitwarden HTTPS origin, such as `https://vault.bitwarden.eu` or a self-hosted instance. The default is `https://vault.bitwarden.com`. The plugin uses its own profile with CLI state disabled, not the profile from your shell. Actions support `HEAD` (default), `GET`, or `POST`. Use `HEAD` and `GET` only for read-only endpoints. `POST` can send a fixed JSON `body` and allows one outbound attempt per chat approval, even if the endpoint fails or the connection drops. The bot cannot change the URL, method, headers, authentication, or body. Never put credential values in action names, URLs, request bodies, or Bitwarden secret names.
+
+### Authentication and results
+
+Without an `auth` field, the action uses its `secretId` as a Bearer token. For a header-based API key, set `"auth": { "type": "api-key", "header": "x-api-key" }` (the header can be `api-key` or a lowercase `x-` header). For Basic authentication, set `auth.type` to `basic`, put the password UUID in `secretId` and the login UUID in `auth.usernameSecretId`. The machine account must have access to both IDs. One approval covers both credentials for that action. Other authentication schemes are not supported.
+
+Actions return only HTTP status, never response bodies. Changing the request, destination, or credentials requires fresh approval.
+
+## Using the picker
+
+Requires Paseo 0.19.1 or newer. Open **Bitwarden** in an existing chat's composer. Connect there with your machine access token if the host doesn't already have one saved. Search by name, then click **Insert … ID** to insert only the UUID at the cursor. You can also type `@` and a name fragment at the end of the draft (for example, `@firecrawl`) and select a Bitwarden suggestion. Suggestions are separate from Paseo's built-in file picker. Inserting an ID never sends the draft or grants access.
+
+For credential use, configure an HTTPS action and approve it separately in the chat. From this directory, install with `paseo plugin install "$PWD"`. In an interactive agent session that has the Bitwarden tools, select **Bitwarden** in the composer, and load the catalog. Refresh reports the accessible secret count and the number of approvable actions. If no action is approvable, the picker lists accessible secret names for reference. Only credentials mapped to an eligible configured action can be approved. It shows the HTTPS destination, method, authentication type, and credential IDs before approval. If the agent does not have `bitwarden_list_approved`, open a new interactive session so Paseo can attach the tools. Approve in the composer for that exact chat; approvals from another chat or text sent in chat cannot grant access.
+
+`bitwarden_list_approved` lists IDs, action names, and expiries for the current chat. `bitwarden_run_action` takes `{ secretId, action }` and fetches the value only when a current approval matches the configured action. It authenticates only to the fixed HTTPS endpoint, refuses redirects, and returns only HTTP status. It cannot inject values into arbitrary commands. The MVP uses native Paseo tools only; the prototype's unauthenticated loopback MCP endpoint is disabled because it could not enforce chat identity.
+
+**Trust boundary:** Values are not returned to the app, chat, or bot tools. The trusted endpoint still receives the value. Configure trusted endpoints that never log or echo credentials or authentication headers. The daemon and `bws` handle the machine token in memory at runtime; the operating system controls access to the saved entry. The daemon, its administrators, and same-user processes with credential-store or process access remain trusted. Sandbox untrusted agents away from daemon state, processes, and human-facing Paseo RPCs. Secret names shown in the picker are metadata: use non-sensitive names.
+
+Verify with `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm test`. Tests use fixtures instead of a live account.

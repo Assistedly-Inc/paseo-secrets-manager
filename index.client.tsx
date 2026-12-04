@@ -1,0 +1,68 @@
+import type { PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
+import { BitwardenSettings } from "./client/connect.js";
+import { BitwardenMention } from "./client/mention.js";
+import { BitwardenPicker } from "./client/picker.js";
+
+export default function contribute(client: PluginClientContext) {
+  client.addSettingsScreen({
+    id: "connection",
+    title: "Bitwarden connection",
+    icon: "KeyRound",
+    Component: BitwardenSettings,
+  });
+  const removeMention = client.addComposerItem({
+    id: "bitwarden-mention",
+    Component: BitwardenMention,
+  });
+  const pills = new Map<string, PluginButtonRegistration>();
+  const lifetime = new AbortController();
+  function remove(id: string) {
+    pills.get(id)?.remove();
+    pills.delete(id);
+  }
+  function register(agent: {
+    id: string;
+    workspaceId?: string | null;
+    archivedAt?: string | number | null;
+  }) {
+    if (agent.archivedAt || !agent.workspaceId) return remove(agent.id);
+    if (pills.has(agent.id)) return;
+    pills.set(
+      agent.id,
+      client.addComposerPill({
+        id: "bitwarden",
+        workspaceId: agent.workspaceId,
+        agentId: agent.id,
+        button: {
+          title: "Select Bitwarden secrets for this chat",
+          label: "Bitwarden",
+          icon: "KeyRound",
+          behavior: { kind: "popover", Content: BitwardenPicker },
+        },
+      }),
+    );
+  }
+  void client.paseo.agents
+    .list({ subscribe: {}, signal: lifetime.signal })
+    .then(({ subscription }) => {
+      if (lifetime.signal.aborted) return undefined;
+      subscription.subscribe({
+        snapshot({ entries }) {
+          for (const id of pills.keys()) remove(id);
+          for (const { agent } of entries) register(agent);
+        },
+        update(message) {
+          if (message.type !== "agent_update") return;
+          if (message.payload.kind === "upsert") register(message.payload.agent);
+          else remove(message.payload.agentId);
+        },
+      });
+      return undefined;
+    })
+    .catch(() => undefined);
+  return () => {
+    removeMention();
+    lifetime.abort();
+    for (const id of pills.keys()) remove(id);
+  };
+}
