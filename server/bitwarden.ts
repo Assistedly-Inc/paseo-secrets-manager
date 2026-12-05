@@ -237,6 +237,10 @@ export class BitwardenActions {
                 origin: new URL(url).origin,
                 url,
                 auth: target.auth.type,
+                ...(target.auth.type === "cloudflare-worker-secret"
+                  ? { binding: target.auth.binding }
+                  : {}),
+                ...(target.auth.type === "firecrawl-search" ? { query: target.auth.query } : {}),
                 credentialIds: ids,
                 method,
                 revision: fingerprint(config, target, revision),
@@ -274,7 +278,7 @@ export class BitwardenActions {
   run(
     selection: Selection,
     approvedTarget: string,
-    claimPost: () => boolean,
+    claimWrite: () => boolean,
     ...signals: AbortSignal[]
   ) {
     const revision = this.revision;
@@ -283,18 +287,21 @@ export class BitwardenActions {
         const action = this.action(config, selection);
         if (this.saving || fingerprint(config, action, revision) !== approvedTarget)
           throw new Error(unavailable);
+        let searchCredential: string | undefined;
         const init = await makeRequest(action, async (id) => {
           const secret = secretSchema.parse(
             await this.cli(config, ["secret", "get", id], signal, 128 * 1024),
           );
           if (secret.id !== id) throw new Error(unavailable);
+          if (action.auth.type === "firecrawl-search") searchCredential = secret.value;
           return secret.value;
         });
         if (this.saving || this.revision !== revision) throw new Error(unavailable);
         check(signal);
-        if (action.method === "POST" && !claimPost()) throw new Error(unavailable);
+        if ((action.method === "POST" || action.method === "PUT") && !claimWrite())
+          throw new Error(unavailable);
         const response = await this.fetchUrl(action.url, { ...init, redirect: "error", signal });
-        const result = await summarizeResponse(response);
+        const result = await summarizeResponse(response, searchCredential);
         check(signal);
         return result;
       },

@@ -29,7 +29,7 @@ export function bitwardenAgentTools(approvals: Approvals) {
     defineAgentTool({
       name: "bitwarden_run_action",
       description:
-        "Run a named preconfigured HTTPS action with a chat-approved Bitwarden credential ID. Returns HTTP status only. Never ask for secret values in chat.",
+        "Run a named preconfigured HTTPS action using Bitwarden Secrets Manager directly, without OneCLI credential selection. Requires chat approval. Returns HTTP status; configured Firecrawl searches also return bounded web result metadata. Never ask for secret values in chat.",
       input: selection,
       execute: (input, { agent, signal }) => answer(() => approvals.run(agent.id, input, signal)),
     }),

@@ -61,13 +61,13 @@ export class Approvals {
     this.prune();
     const grant = this.grants.get(this.key(agentId, selection));
     if (!grant || grant.used) throw new ApprovalRequired();
-    const claimPost = () => {
+    const claimWrite = () => {
       if (grant.used || grant.controller.signal.aborted || Date.now() >= grant.expiresAt)
         return false;
       grant.used = true;
       return true;
     };
-    return this.actions.run(selection, grant.target, claimPost, signal, grant.controller.signal);
+    return this.actions.run(selection, grant.target, claimWrite, signal, grant.controller.signal);
   }
 
   private prune() {

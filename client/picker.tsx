@@ -141,44 +141,65 @@ function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { 
       )}
       {matches
         .slice(0, 25)
-        .map(({ secretId, action, name, url, revision, method, auth, credentialIds }) => (
-          <View key={`${secretId}:${action}`} style={{ gap: 4 }}>
-            <Text selectable style={foreground}>
-              {name} · {secretId}
-            </Text>
-            <Text style={foreground}>
-              {action} · {auth} · {method} {url}
-            </Text>
-            {credentialIds.length > 1 && (
+        .map(
+          ({
+            secretId,
+            action,
+            name,
+            url,
+            revision,
+            method,
+            auth,
+            binding,
+            query: searchQuery,
+            credentialIds,
+          }) => (
+            <View key={`${secretId}:${action}`} style={{ gap: 4 }}>
               <Text selectable style={foreground}>
-                Basic username ID: {credentialIds[1]}
+                {name} · {secretId}
               </Text>
-            )}
-            {method === "POST" && (
               <Text style={foreground}>
-                One request per approval. This sends the configured body and may change data at the
-                destination.
+                {action} · {auth} · {method} {url}
               </Text>
-            )}
-            <Button
-              title={`Approve ${action}`}
-              disabled={
-                busy ||
-                refreshing ||
-                enabled.some((entry) => entry.secretId === secretId && entry.action === action)
-              }
-              onPress={() =>
-                perform(async () => {
-                  await grant({ agentId, secretId, action, revision });
-                  setApprovals((await list({ agentId })).approvals);
-                  setMessage(
-                    "Approved for this chat. The bot can discover the approved ID with bitwarden_list_approved.",
-                  );
-                })
-              }
-            />
-          </View>
-        ))}
+              {credentialIds.length > 1 && (
+                <Text selectable style={foreground}>
+                  {auth === "basic" ? "Basic username ID" : "Cloudflare API token ID"}:{" "}
+                  {credentialIds[1]}
+                </Text>
+              )}
+              {binding && (
+                <Text selectable style={foreground}>
+                  Worker binding: {binding}
+                </Text>
+              )}
+              {searchQuery && <Text style={foreground}>Search query: {searchQuery}</Text>}
+              {(method === "POST" || method === "PUT") && (
+                <Text style={foreground}>
+                  {auth === "firecrawl-search"
+                    ? "One search per approval. This may consume Firecrawl credits."
+                    : "One request per approval. This may change data at the destination."}
+                </Text>
+              )}
+              <Button
+                title={`Approve ${action}`}
+                disabled={
+                  busy ||
+                  refreshing ||
+                  enabled.some((entry) => entry.secretId === secretId && entry.action === action)
+                }
+                onPress={() =>
+                  perform(async () => {
+                    await grant({ agentId, secretId, action, revision });
+                    setApprovals((await list({ agentId })).approvals);
+                    setMessage(
+                      "Approved for this chat. The bot can discover the approved ID with bitwarden_list_approved.",
+                    );
+                  })
+                }
+              />
+            </View>
+          ),
+        )}
       {message ? (
         <Text accessibilityLiveRegion="polite" style={foreground}>
           {message}

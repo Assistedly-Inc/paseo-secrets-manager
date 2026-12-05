@@ -364,3 +364,122 @@ test("the connect list returns sorted names and IDs, with the actions that use e
   token.value = "";
   await expect(actions.secrets()).resolves.toEqual({ secrets: null });
 });
+
+test("a Worker binding uses two explicit Secrets Manager records and consumes its approval", async () => {
+  const { directory, cli, actions, approvals, request } = await fixture(
+    undefined,
+    "https://vault.bitwarden.com",
+    true,
+  );
+  const url = `https://api.cloudflare.com/client/v4/accounts/${"a".repeat(32)}/workers/scripts/test-staging/secrets`;
+  const workerChoice = { secretId, action: "worker-key" };
+  const auth = {
+    type: "cloudflare-worker-secret",
+    tokenSecretId: usernameId,
+    binding: "INKBOX_VOICE_SIGNING_KEY",
+  };
+  const file = path.join(directory, "actions.json");
+  const configure = (destination: string) =>
+    writeFile(
+      file,
+      JSON.stringify({
+        cli,
+        actions: { [workerChoice.action]: { secretId, url: destination, method: "PUT", auth } },
+      }),
+    );
+  await configure(url);
+  expect((await actions.catalog()).entries[0]).toMatchObject({
+    binding: auth.binding,
+    credentialIds: [secretId, usernameId],
+  });
+  const [, run] = bitwardenAgentTools(approvals);
+  expect((await run.execute(workerChoice, context("chat-a"))).isError).toBe(true);
+  approvals.add("chat-a", workerChoice, await actions.eligible(workerChoice));
+  const result = await run.execute(workerChoice, context("chat-a"));
+  expect(result.structuredContent).toEqual({ status: 200 });
+  expect(JSON.stringify(result)).not.toContain(fakeServiceToken);
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    url,
+    expect.objectContaining({
+      method: "PUT",
+      redirect: "error",
+      headers: { Authorization: `Bearer ${fakeUsername}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "secret_text", name: auth.binding, text: fakeServiceToken }),
+    }),
+  );
+  expect((await run.execute(workerChoice, context("chat-a"))).isError).toBe(true);
+  expect(request).toHaveBeenCalledTimes(1);
+  for (const invalid of [
+    url.replace("api.cloudflare.com", "example.test"),
+    `${url}?redirect=other`,
+  ]) {
+    await configure(invalid);
+    await expect(actions.eligible(workerChoice)).rejects.toThrow();
+  }
+});
+
+test("Firecrawl search uses one approved fixed query and returns only bounded public metadata", async () => {
+  const { directory, cli, actions, approvals, request } = await fixture();
+  const searchChoice = { secretId, action: "firecrawl-search" };
+  const query = "open source home health agency software";
+  const url = "https://api.firecrawl.dev/v2/search";
+  const configFile = path.join(directory, "actions.json");
+  const auth = { type: "firecrawl-search", query };
+  const configure = (action: Record<string, unknown>) =>
+    writeFile(configFile, JSON.stringify({ cli, actions: { [searchChoice.action]: action } }));
+  const target = { secretId, url, method: "POST", auth };
+  await configure(target);
+  const catalog = await actions.catalog();
+  expect(catalog.entries[0]).toMatchObject({ query, url, auth: "firecrawl-search" });
+  await expect(approvals.run("chat", searchChoice, signal)).rejects.toThrow("No usable approval");
+  expect(request).not.toHaveBeenCalled();
+  approvals.add("chat", searchChoice, await actions.eligible(searchChoice));
+  request.mockResolvedValueOnce(
+    Response.json({
+      success: true,
+      data: {
+        web: [
+          {
+            url: "https://example.org/repo?q=tracking#part",
+            title: "Example\nProject",
+            description: "x".repeat(410),
+            markdown: fakeServiceToken,
+          },
+          { url: "javascript:alert(0)", title: "unsafe" },
+          { url: "https://user:password@example.org/", title: "unsafe" },
+          { url: "https://example.org/echo", description: "x".repeat(410) + fakeServiceToken },
+        ],
+        raw: fakeServiceToken,
+      },
+    }),
+  );
+  expect(await approvals.run("chat", searchChoice, signal)).toEqual({
+    status: 200,
+    results: [
+      { url: "https://example.org/repo", title: "Example Project", description: "x".repeat(400) },
+    ],
+  });
+  expect(request).toHaveBeenCalledWith(
+    url,
+    expect.objectContaining({
+      redirect: "error",
+      method: "POST",
+      headers: expect.objectContaining({ Authorization: `Bearer ${fakeServiceToken}` }),
+      body: JSON.stringify({ query, limit: 10, sources: ["web"] }),
+    }),
+  );
+  await expect(approvals.run("chat", searchChoice, signal)).rejects.toThrow("No usable approval");
+  approvals.add("chat", searchChoice, await actions.eligible(searchChoice));
+  request.mockResolvedValueOnce(new Response("x".repeat(128 * 1024 + 1)));
+  await expect(approvals.run("chat", searchChoice, signal)).rejects.toThrow(
+    "Bitwarden operation unavailable",
+  );
+  approvals.add("chat", searchChoice, await actions.eligible(searchChoice));
+  await configure({ ...target, auth: { ...auth, query: "different query" } });
+  await expect(approvals.run("chat", searchChoice, signal)).rejects.toThrow(
+    "Bitwarden operation unavailable",
+  );
+  await configure({ ...target, url: `${url}?redirect=anything` });
+  await expect(actions.eligible(searchChoice)).rejects.toThrow("Bitwarden operation unavailable");
+  expect(request).toHaveBeenCalledTimes(2);
+});
