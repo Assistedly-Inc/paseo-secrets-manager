@@ -21,6 +21,7 @@ export const catalog = defineRpc({
     connected: z.boolean(),
     accessible: z.number().int(),
     configured: z.number().int().nonnegative(),
+    invalidActions: z.number().int().positive().optional(),
     secrets: secretRows,
     entries: z.array(
       selection.extend({

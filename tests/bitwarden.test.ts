@@ -523,3 +523,30 @@ test("one approval sends at most one read even across concurrent runs", async ()
   expect(request).toHaveBeenCalledTimes(2);
   expect(approvals.list("chat-a").approvals[0]).toMatchObject({ used: true, outcome: "no-result" });
 });
+
+test("an unsupported action does not block connecting or approving a valid neighbor", async () => {
+  const { actions, approvals, request, directory, cli } = await fixture();
+  await writeFile(
+    path.join(directory, "actions.json"),
+    JSON.stringify({
+      cli,
+      actions: {
+        health: { secretId, url: endpoint },
+        unsupported: { secretId, url: endpoint, auth: { type: "unsupported" } },
+        malformed: { secretId, url: "http://service.example/health" },
+      },
+    }),
+    { mode: 0o600 },
+  );
+  await expect(actions.saveToken(newToken, () => approvals.clear())).resolves.toMatchObject({
+    accessible: 1,
+  });
+  const result = await actions.catalog();
+  expect(result).toMatchObject({ connected: true, configured: 1, invalidActions: 2 });
+  expect(result.entries.map(({ action }) => action)).toEqual(["health"]);
+  await expect(approvals.request("chat-a", "unsupported", signal)).rejects.toThrow();
+  await expect(actions.eligible({ secretId, action: "malformed" })).rejects.toThrow();
+  approvals.add("chat-a", choice, await actions.eligible(choice));
+  await expect(approvals.run("chat-a", choice, signal)).resolves.toEqual({ status: 200 });
+  expect(request).toHaveBeenCalledTimes(1);
+});

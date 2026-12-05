@@ -314,6 +314,9 @@ function SecretSearch({
   if (!result?.connected) {
     return (
       <View style={{ gap: 8 }}>
+        {result?.invalidActions ? (
+          <InvalidActions count={result.invalidActions} foreground={foreground} />
+        ) : null}
         {loadError ? (
           <>
             <Text style={foreground}>Could not read your Bitwarden connection.</Text>
@@ -360,8 +363,20 @@ function SecretSearch({
       {matches.length > 25 ? (
         <Text style={foreground}>Showing the first 25 matches. Filter to find more.</Text>
       ) : null}
+      {result.invalidActions ? (
+        <InvalidActions count={result.invalidActions} foreground={foreground} />
+      ) : null}
       <ActionAvailability result={result} foreground={foreground} />
     </View>
+  );
+}
+
+function InvalidActions({ count, foreground }: { count: number; foreground: { color: string } }) {
+  return (
+    <Text style={foreground}>
+      Ignored {count} unsupported or invalid action {count === 1 ? "entry" : "entries"} in
+      actions.json.
+    </Text>
   );
 }
 

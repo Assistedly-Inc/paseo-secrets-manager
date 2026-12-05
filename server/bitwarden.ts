@@ -27,10 +27,24 @@ const configSchema = z
         return url.protocol === "https:" && url.href === `${url.origin}/`;
       })
       .default(defaultServerUrl),
-    actions: z.record(actionName, actionSchema),
+    actions: z.record(z.string(), z.unknown()),
   })
   .strict();
-type Config = z.output<typeof configSchema>;
+function parseConfig(contents: string) {
+  const { actions: rawActions, ...connection } = configSchema.parse(JSON.parse(contents));
+  const actions: Record<string, Action> = Object.create(null);
+  let invalidActions = 0;
+  for (const [name, raw] of Object.entries(rawActions)) {
+    const action = actionSchema.safeParse(raw);
+    if (!actionName.safeParse(name).success || !action.success) {
+      invalidActions++;
+      continue;
+    }
+    actions[name] = action.data;
+  }
+  return { ...connection, actions, invalidActions };
+}
+type Config = ReturnType<typeof parseConfig>;
 const metadataSchema = z.array(z.object({ id: secretId, key: z.string() }));
 const secretSchema = z.object({
   id: secretId,
@@ -110,7 +124,7 @@ export class BitwardenActions {
           throw error;
         },
       );
-      const config = configSchema.parse(JSON.parse(contents));
+      const config = parseConfig(contents);
       return await operation(config, controller.signal);
     } catch {
       // Never serialize CLI stderr, HTTP errors or validation issues involving credentials.
@@ -221,8 +235,12 @@ export class BitwardenActions {
       check(signal);
       if (this.saving || this.revision !== revision) throw new Error(unavailable);
       const configured = Object.keys(config.actions).length;
+      const summary = {
+        configured,
+        ...(config.invalidActions ? { invalidActions: config.invalidActions } : {}),
+      };
       if (metadata === null)
-        return { connected: false, accessible: 0, configured, secrets: [], entries: [] };
+        return { connected: false, accessible: 0, ...summary, secrets: [], entries: [] };
       const entries = Object.entries(config.actions).flatMap(([action, target]) => {
         const { secretId: id, url, method } = target;
         const name = metadata.get(id);
@@ -250,7 +268,7 @@ export class BitwardenActions {
       return {
         connected: true,
         accessible: metadata.size,
-        configured,
+        ...summary,
         secrets: this.secretRows(config, metadata),
         entries,
       };

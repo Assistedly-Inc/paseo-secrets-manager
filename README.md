@@ -33,6 +33,8 @@ Without an `auth` field, the action uses its `secretId` as a Bearer token. For a
 
 Actions return only HTTP status, never response bodies. Changing the request, destination, or credentials requires fresh approval.
 
+Invalid or unsupported entries in `actions.json` are disabled individually. The picker reports how many were ignored; other supported actions and token setup still work. Invalid connection settings or an unsafe configuration file still prevent connecting.
+
 ## Testing the request flow
 
 In a new interactive chat, ask the agent to request approval for the name of an existing configured action. Open **Bitwarden** in the composer and review the highlighted request. Select **Approve once**, then tell the agent to run it. Open the picker again to see its HTTP status or an unconfirmed result. Ask the agent to run it again without reapproving to verify that the second attempt is blocked. Start with a read-only action; a configured Firecrawl search may consume credits. Requests and receipts are held in memory for up to ten minutes and are cleared on reload.
