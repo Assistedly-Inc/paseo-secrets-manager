@@ -54,8 +54,25 @@ export const listApprovals = defineRpc({
   name: "bitwarden.approvals.list",
   input: z.object({ agentId }).strict(),
   output: z.object({
-    approvals: z.array(selection.extend({ expiresAt: z.number(), used: z.boolean().optional() })),
+    request: z
+      .object({ action: actionName, revision, expiresAt: z.number() })
+      .nullable()
+      .optional(),
+    approvals: z.array(
+      selection.extend({
+        expiresAt: z.number(),
+        used: z.boolean().optional(),
+        outcome: z
+          .union([z.number().int(), z.literal("in-flight"), z.literal("no-result")])
+          .optional(),
+      }),
+    ),
   }),
+});
+export const dismissRequest = defineRpc({
+  name: "bitwarden.requests.dismiss",
+  input: z.object({ agentId, action: actionName, revision }).strict(),
+  output: z.object({ dismissed: z.boolean() }),
 });
 export const approve = defineRpc({
   name: "bitwarden.approvals.add",

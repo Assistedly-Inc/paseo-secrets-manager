@@ -257,6 +257,19 @@ export class BitwardenActions {
     });
   }
 
+  requestTarget(name: string, ...signals: AbortSignal[]) {
+    const revision = this.revision;
+    return this.withConfig(
+      async (config, signal) => {
+        check(signal);
+        const target = Object.hasOwn(config.actions, name) && config.actions[name];
+        if (!target || this.saving || this.revision !== revision) throw new Error(unavailable);
+        return fingerprint(config, target, revision);
+      },
+      ...signals,
+    );
+  }
+
   eligible(selection: Selection) {
     const revision = this.revision;
     return this.withConfig(async (config, signal) => {
@@ -278,7 +291,7 @@ export class BitwardenActions {
   run(
     selection: Selection,
     approvedTarget: string,
-    claimWrite: () => boolean,
+    claimAttempt: () => boolean,
     ...signals: AbortSignal[]
   ) {
     const revision = this.revision;
@@ -298,8 +311,7 @@ export class BitwardenActions {
         });
         if (this.saving || this.revision !== revision) throw new Error(unavailable);
         check(signal);
-        if ((action.method === "POST" || action.method === "PUT") && !claimWrite())
-          throw new Error(unavailable);
+        if (!claimAttempt()) throw new Error(unavailable);
         const response = await this.fetchUrl(action.url, { ...init, redirect: "error", signal });
         const result = await summarizeResponse(response, searchCredential);
         check(signal);

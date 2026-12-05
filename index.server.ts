@@ -4,6 +4,7 @@ import {
   approve,
   beginMachineToken,
   catalog,
+  dismissRequest,
   listApprovals,
   listSecrets,
   revoke,
@@ -31,6 +32,9 @@ const contribute: PluginServerContribution = (server) => {
   server.handle(catalog, () => actions.catalog());
   server.handle(listSecrets, () => actions.secrets());
   server.handle(listApprovals, ({ agentId }) => approvals.list(agentId));
+  server.handle(dismissRequest, ({ agentId, action, revision }) => ({
+    dismissed: approvals.dismiss(agentId, action, revision),
+  }));
   server.handle(approve, async ({ agentId, revision, ...selection }, { paseo }) => {
     const credentialRevision = actions.credentialRevision;
     const target = await actions.eligible(selection);

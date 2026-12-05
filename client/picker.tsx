@@ -5,13 +5,30 @@ import { useCallback, useEffect, useState } from "react";
 import { ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { Button, Text, View } from "react-native";
 import type { z } from "zod";
-import { approve, catalog, listApprovals, revoke } from "../shared/contracts.js";
+import { approve, catalog, dismissRequest, listApprovals, revoke } from "../shared/contracts.js";
 
 import { matchingSecrets } from "./secret-refs.js";
 import { MachineTokenForm } from "./token-form.js";
 
 type Catalog = z.output<typeof catalog.output>;
 type Approved = z.output<typeof listApprovals.output>["approvals"];
+
+function actionImpact({ auth, method }: Catalog["entries"][number]) {
+  if (auth === "firecrawl-search") return "Uses Firecrawl credits";
+  if (method === "POST" || method === "PUT") return "May change live data";
+  return "Read";
+}
+
+function approvalStatus({
+  used,
+  outcome,
+  expiresAt,
+}: Pick<Approved[number], "used" | "outcome" | "expiresAt">) {
+  if (!used) return `expires ${new Date(expiresAt).toLocaleTimeString()}`;
+  if (typeof outcome === "number") return `HTTP ${outcome}`;
+  if (outcome === "in-flight") return "Request in flight";
+  return "No confirmed result. Check the service before retrying.";
+}
 
 export function BitwardenPicker(props: PluginButtonContentProps) {
   return props.context === "agent" ? (
@@ -25,8 +42,14 @@ function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { 
   const list = useRpc(listApprovals);
   const grant = useRpc(approve);
   const remove = useRpc(revoke);
+  const dismiss = useRpc(dismissRequest);
   const [result, setResult] = useState<Catalog | null>(null);
   const [approvals, setApprovals] = useState<Approved>([]);
+  const [pending, setPending] = useState<z.output<typeof listApprovals.output>["request"]>(null);
+  const updateApprovals = useCallback((current: z.output<typeof listApprovals.output>) => {
+    setApprovals(current.approvals);
+    setPending(current.request);
+  }, []);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -38,9 +61,7 @@ function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { 
     const refresh = () => {
       setNow(Date.now());
       void list({ agentId })
-        .then(({ approvals: current }) => {
-          return live ? setApprovals(current) : undefined;
-        })
+        .then((current) => (live ? updateApprovals(current) : undefined))
         .catch(() => undefined);
     };
     refresh();
@@ -49,7 +70,7 @@ function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { 
       live = false;
       clearInterval(timer);
     };
-  }, [agentId, list]);
+  }, [agentId, list, updateApprovals]);
 
   function perform(operation: () => Promise<void>) {
     setBusy(true);
@@ -86,6 +107,12 @@ function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { 
   const foreground = { color: theme.colors.foreground };
   const enabled = approvals.filter(({ expiresAt }) => expiresAt > now);
   const filter = query.trim().toLowerCase();
+  const requested = pending && pending.expiresAt > now ? pending : null;
+  const target =
+    requested &&
+    result?.entries.find(
+      (entry) => entry.action === requested.action && entry.revision === requested.revision,
+    );
   const matches =
     result?.entries.filter(({ name, credentialIds, action }) =>
       `${name} ${credentialIds.join(" ")} ${action}`.toLowerCase().includes(filter),
@@ -95,13 +122,63 @@ function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { 
       <Text style={foreground}>
         Search for a secret and insert its ID into this draft. An ID does not grant access.
       </Text>
-      {enabled.map(({ secretId, action, expiresAt, used }) => (
+      {requested && (
+        <View style={{ gap: 4 }}>
+          <Text accessibilityLiveRegion="polite" style={foreground}>
+            Requested: {requested.action}
+          </Text>
+          {target ? (
+            <>
+              <Text selectable style={foreground}>
+                {target.method} {target.url}
+              </Text>
+              <Text style={foreground}>
+                {actionImpact(target)}
+                {target.binding ? " · Binding: " + target.binding : ""}
+              </Text>
+              {target.query && (
+                <Text selectable style={foreground}>
+                  Search query: {target.query}
+                </Text>
+              )}
+              <Button
+                title="Approve once"
+                disabled={busy || refreshing}
+                onPress={() =>
+                  perform(async () => {
+                    await grant({
+                      agentId,
+                      secretId: target.secretId,
+                      action: target.action,
+                      revision: target.revision,
+                    });
+                    updateApprovals(await list({ agentId }));
+                    setMessage("Approved for one request. Tell the agent to continue.");
+                  })
+                }
+              />
+            </>
+          ) : (
+            <Text style={foreground}>
+              Refresh to check availability. Changed actions need a new request.
+            </Text>
+          )}
+          <Button
+            title="Dismiss request"
+            disabled={busy}
+            onPress={() =>
+              perform(async () => {
+                await dismiss({ agentId, action: requested.action, revision: requested.revision });
+                updateApprovals(await list({ agentId }));
+              })
+            }
+          />
+        </View>
+      )}
+      {enabled.map(({ secretId, action, expiresAt, used, outcome }) => (
         <View key={`${secretId}:${action}`} style={{ gap: 4 }}>
           <Text selectable style={foreground}>
-            {action} · {secretId} ·{" "}
-            {used
-              ? "Used. Revoke to approve again."
-              : `expires ${new Date(expiresAt).toLocaleTimeString()}`}
+            {action} · {approvalStatus({ used, outcome, expiresAt })}
           </Text>
           <Button
             title={`Revoke ${action}`}
@@ -109,7 +186,7 @@ function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { 
             onPress={() =>
               perform(async () => {
                 await remove({ agentId, secretId, action });
-                setApprovals((await list({ agentId })).approvals);
+                updateApprovals(await list({ agentId }));
               })
             }
           />
@@ -181,7 +258,7 @@ function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { 
                 </Text>
               )}
               <Button
-                title={`Approve ${action}`}
+                title={`Approve ${action} once`}
                 disabled={
                   busy ||
                   refreshing ||
@@ -190,10 +267,8 @@ function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { 
                 onPress={() =>
                   perform(async () => {
                     await grant({ agentId, secretId, action, revision });
-                    setApprovals((await list({ agentId })).approvals);
-                    setMessage(
-                      "Approved for this chat. The bot can discover the approved ID with bitwarden_list_approved.",
-                    );
+                    updateApprovals(await list({ agentId }));
+                    setMessage("Approved for one request. Tell the agent to continue.");
                   })
                 }
               />

@@ -169,7 +169,7 @@ test("expired and archived approvals fail closed", async () => {
     );
     approvals.add("chat-a", choice, target);
     approvals.revokeAgent("chat-a");
-    expect(approvals.list("chat-a")).toEqual({ approvals: [] });
+    expect(approvals.list("chat-a")).toEqual({ request: null, approvals: [] });
     expect(request).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
@@ -251,7 +251,7 @@ test("saved machine tokens are sealed, validated before storage and clear pendin
   });
   expect(token.value).toBe(newToken);
   expect(await actions.eligible(choice)).not.toBe(target);
-  expect(approvals.list("chat-a")).toEqual({ approvals: [] });
+  expect(approvals.list("chat-a")).toEqual({ request: null, approvals: [] });
   const replay = await submissions
     .complete(ticket.id, envelope, async () => ({}))
     .catch((error: Error) => error.message);
@@ -482,4 +482,44 @@ test("Firecrawl search uses one approved fixed query and returns only bounded pu
   await configure({ ...target, url: `${url}?redirect=anything` });
   await expect(actions.eligible(searchChoice)).rejects.toThrow("Bitwarden operation unavailable");
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+test("requests are chat-scoped, name-only and never grant access", async () => {
+  const { approvals, request } = await fixture();
+  const [list, run, ask] = bitwardenAgentTools(approvals);
+  const result = await ask.execute({ action: "health" }, context("chat-a"));
+  expect(result.structuredContent).toEqual({
+    action: "health",
+    status: "pending",
+    expiresAt: expect.any(Number),
+  });
+  expect(ask.input.safeParse({ action: "health", agentId: "chat-b" }).success).toBe(false);
+  expect((await ask.execute({ action: "unknown" }, context("chat-a"))).isError).toBe(true);
+  expect(approvals.list("chat-b").request).toBeNull();
+  expect((await list.execute({}, context("chat-a"))).structuredContent).toEqual({ approvals: [] });
+  expect((await run.execute(choice, context("chat-a"))).isError).toBe(true);
+  expect(request).not.toHaveBeenCalled();
+  const pending = approvals.list("chat-a").request!;
+  expect(approvals.dismiss("chat-b", pending.action, pending.revision)).toBe(false);
+  expect(approvals.dismiss("chat-a", pending.action, pending.revision)).toBe(true);
+  expect(approvals.list("chat-a").request).toBeNull();
+});
+
+test("one approval sends at most one read even across concurrent runs", async () => {
+  const { actions, approvals, request } = await fixture();
+  const target = await actions.eligible(choice);
+  approvals.add("chat-a", choice, target);
+  const outcomes = await Promise.allSettled([
+    approvals.run("chat-a", choice, signal),
+    approvals.run("chat-a", choice, signal),
+  ]);
+  expect(outcomes.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(approvals.list("chat-a").approvals[0]).toMatchObject({ used: true, outcome: 200 });
+  request.mockRejectedValueOnce(new Error("connection lost"));
+  approvals.add("chat-a", choice, target);
+  await expect(approvals.run("chat-a", choice, signal)).rejects.toThrow();
+  await expect(approvals.run("chat-a", choice, signal)).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(approvals.list("chat-a").approvals[0]).toMatchObject({ used: true, outcome: "no-result" });
 });
