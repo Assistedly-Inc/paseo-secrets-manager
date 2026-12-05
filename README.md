@@ -44,3 +44,7 @@ For credential use, configure an HTTPS action and approve it separately in the c
 **Trust boundary:** Values are not returned to the app, chat, or bot tools. The trusted endpoint still receives the value. Configure trusted endpoints that never log or echo credentials or authentication headers. The daemon and `bws` handle the machine token in memory at runtime; the operating system controls access to the saved entry. The daemon, its administrators, and same-user processes with credential-store or process access remain trusted. Sandbox untrusted agents away from daemon state, processes, and human-facing Paseo RPCs. Secret names shown in the picker are metadata: use non-sensitive names.
 
 Verify with `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm test`. Tests use fixtures instead of a live account.
+
+## Sign in through OneCLI
+
+In a new interactive chat, say **“Login to Gmail”** or **“Login to GitHub”**. The `onecli_login` tool uses the existing OneCLI Paseo plugin configuration on the same daemon. If already connected, it reports that status; otherwise, it opens the provider consent page on the Mac running the daemon. Remote and non-macOS users can use the OneCLI plugin's connections screen to open consent on their own device. This flow does not request a Bitwarden secret, expose the consent URL to the agent, or change OneCLI agent grants. A connected app is not proof that the agent can use it.

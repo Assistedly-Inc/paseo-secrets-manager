@@ -1,4 +1,5 @@
-import type { PluginServerContribution } from "@getpaseo/plugin/server";
+import { defineAgentTool, type PluginServerContribution } from "@getpaseo/plugin/server";
+import { z } from "zod";
 import {
   approve,
   beginMachineToken,
@@ -11,6 +12,7 @@ import {
 import { Approvals } from "./server/approvals.js";
 import { BitwardenActions, unavailable } from "./server/bitwarden.js";
 import { bitwardenAgentTools } from "./server/bitwarden-tools.js";
+import { loginWithOneCli, providers } from "./server/onecli.js";
 import { resolveStateDirectory } from "./server/state-directory.js";
 import { keyringStore } from "./server/token-store.js";
 import { TokenSubmissions } from "./server/token-submissions.js";
@@ -45,7 +47,27 @@ const contribute: PluginServerContribution = (server) => {
   server.addHook("agent.archive.after", async ({ agent }) => {
     approvals.revokeAgent(agent.id);
   });
-  const tools = bitwardenAgentTools(approvals);
+  const tools = [
+    ...bitwardenAgentTools(approvals),
+    defineAgentTool({
+      name: "onecli_login",
+      description:
+        "Use when the user explicitly asks to sign in, authenticate, or connect Gmail or GitHub, e.g. 'Login to Gmail'. Reuse an existing OneCLI OAuth connection or open the provider consent page on the Mac running Paseo. Never ask for a Bitwarden token or secret ID. An existing connection does not imply the agent has a grant.",
+      input: z.object({ provider: providers }).strict(),
+      execute: async ({ provider }, { signal }) => {
+        try {
+          const status = await loginWithOneCli(directory, provider, signal);
+          const result = { provider, status };
+          return { text: JSON.stringify(result), structuredContent: result };
+        } catch {
+          return {
+            isError: true,
+            text: "Could not start OneCLI login. Check the configured OneCLI plugin or use its OneCLI connections screen for browser consent.",
+          };
+        }
+      },
+    }),
+  ];
   server.addHook("agent.open.before", async ({ request }) =>
     request.purpose === "interactive"
       ? { ...request, tools: [...request.tools, ...tools] }
