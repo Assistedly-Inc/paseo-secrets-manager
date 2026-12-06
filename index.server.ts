@@ -6,6 +6,7 @@ import {
   catalog,
   connectionStatus,
   denyRequest,
+  disconnectBitwarden,
   pendingRequests,
   listApprovals,
   listSecrets,
@@ -18,18 +19,27 @@ import { bitwardenAgentTools } from "./server/bitwarden-tools.js";
 import { loginWithOneCli, providers } from "./server/onecli.js";
 import { resolveStateDirectory } from "./server/state-directory.js";
 import { keyringStore } from "./server/token-store.js";
-import { TokenSubmissions } from "./server/token-submissions.js";
+import { saveFailed, TokenSubmissions } from "./server/token-submissions.js";
 
 const contribute: PluginServerContribution = (server) => {
   const directory = resolveStateDirectory();
   const actions = new BitwardenActions(directory, keyringStore(directory));
   const submissions = new TokenSubmissions();
   const approvals = new Approvals(actions);
-  server.handle(beginMachineToken, () => submissions.begin());
+  server.handle(beginMachineToken, () => {
+    if (actions.disconnecting) throw new Error(saveFailed);
+    return submissions.begin();
+  });
   server.handle(saveMachineToken, ({ ticketId, envelope }) =>
     submissions.complete(ticketId, envelope, (token) =>
       actions.saveToken(token, () => approvals.clear()),
     ),
+  );
+  server.handle(disconnectBitwarden, () =>
+    actions.disconnect(() => {
+      submissions.clear();
+      approvals.clear();
+    }),
   );
   server.handle(connectionStatus, () => actions.connectionStatus());
   server.handle(catalog, () => actions.catalog());

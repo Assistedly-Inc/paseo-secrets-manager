@@ -68,8 +68,12 @@ export class TokenSubmissions {
     entry.secret.fill(0);
   }
 
+  clear() {
+    for (const id of this.pending.keys()) this.remove(id);
+  }
+
   close() {
     this.closed = true;
-    for (const id of this.pending.keys()) this.remove(id);
+    this.clear();
   }
 }

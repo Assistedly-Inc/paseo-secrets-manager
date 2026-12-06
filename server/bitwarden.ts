@@ -57,6 +57,9 @@ const secretSchema = z.object({
 export const unavailable =
   "Bitwarden operation unavailable. Check the approval, host configuration, and Bitwarden access.";
 
+export const disconnectFailed =
+  "Could not remove the saved Bitwarden token. Check the host credential store and try again.";
+
 async function readPrivate(file: string, max: number) {
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
@@ -85,11 +88,18 @@ function fingerprint(config: Config, action: Action, revision: number) {
 export class BitwardenActions {
   private active = 0;
   private saving = false;
+  private tokenWrite?: Promise<void>;
+  private deleting = false;
+  private credentialOperations = new AbortController();
   private revision = 0;
 
   get credentialRevision() {
     return this.revision;
   }
+  get disconnecting() {
+    return this.deleting;
+  }
+
   private readonly lifetime = new AbortController();
 
   constructor(
@@ -106,12 +116,14 @@ export class BitwardenActions {
     operation: (config: Config, signal: AbortSignal) => Promise<T>,
     ...signals: AbortSignal[]
   ) {
-    if (this.active >= 4) throw new Error(unavailable);
+    if (this.deleting || this.active >= 4) throw new Error(unavailable);
     this.active++;
     const controller = new AbortController();
     const cancel = () => controller.abort();
     const timer = setTimeout(cancel, 25_000);
-    const sources = [...new Set([...signals, this.lifetime.signal])];
+    const sources = [
+      ...new Set([...signals, this.lifetime.signal, this.credentialOperations.signal]),
+    ];
     for (const source of sources) {
       source.addEventListener("abort", cancel, { once: true });
       if (source.aborted) cancel();
@@ -125,6 +137,7 @@ export class BitwardenActions {
         },
       );
       const config = parseConfig(contents);
+      check(controller.signal);
       return await operation(config, controller.signal);
     } catch {
       // Never serialize CLI stderr, HTTP errors or validation issues involving credentials.
@@ -182,20 +195,51 @@ export class BitwardenActions {
   }
 
   async saveToken(token: string, onSaved: () => void) {
-    if (this.saving) throw new Error(unavailable);
+    if (this.saving || this.deleting) throw new Error(unavailable);
     this.saving = true;
+    const credentialSignal = this.credentialOperations.signal;
     try {
       return await this.withConfig(async (config, signal) => {
         const metadata = await this.metadata(config, signal, token);
         check(signal);
+        // A started OS write must settle before disconnect can delete the entry.
+        // Cancellation can't guarantee that an OS write did not take effect.
+        const write = this.tokens.save(token);
+        this.tokenWrite = write;
+        try {
+          await write;
+        } finally {
+          this.tokenWrite = undefined;
+        }
         // Do not apply the validation deadline to an OS write already in progress.
-        await this.tokens.save(token, this.lifetime.signal);
+        check(credentialSignal);
+        check(this.lifetime.signal);
         this.revision++;
         onSaved();
         return { accessible: metadata.size, secrets: this.secretRows(config, metadata) };
       });
     } finally {
       this.saving = false;
+    }
+  }
+
+  async disconnect(invalidate: () => void) {
+    if (this.deleting || this.lifetime.signal.aborted) throw new Error(disconnectFailed);
+    this.deleting = true;
+    this.revision++;
+    this.credentialOperations.abort();
+    try {
+      invalidate();
+      // Verification is aborted above. Only a write that already began needs to drain.
+      await this.tokenWrite?.catch(() => undefined);
+      await this.tokens.delete();
+      return { connected: false as const };
+    } catch {
+      // Native store errors must not be serialized, even if deletion failed.
+      throw new Error(disconnectFailed);
+    } finally {
+      this.credentialOperations = new AbortController();
+      this.deleting = false;
     }
   }
 
@@ -297,7 +341,10 @@ export class BitwardenActions {
       async (config, signal) => {
         check(signal);
         const target = Object.hasOwn(config.actions, name) && config.actions[name];
-        if (!target || this.saving || this.revision !== revision) throw new Error(unavailable);
+        if (!target || this.saving || !(await this.tokens.read(signal)))
+          throw new Error(unavailable);
+        check(signal);
+        if (this.saving || this.revision !== revision) throw new Error(unavailable);
         return fingerprint(config, target, revision);
       },
       ...signals,
@@ -309,6 +356,7 @@ export class BitwardenActions {
     return this.withConfig(async (config, signal) => {
       const action = this.action(config, selection);
       const metadata = await this.metadata(config, signal);
+      check(signal);
       if (!credentialIds(action).every((id) => metadata.has(id))) throw new Error(unavailable);
       if (this.saving || this.revision !== revision) throw new Error(unavailable);
       return fingerprint(config, action, revision);

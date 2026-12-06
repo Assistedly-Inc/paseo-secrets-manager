@@ -106,3 +106,9 @@ export const saveMachineToken = defineRpc({
   input: z.object({ ticketId: z.string().uuid(), envelope: envelopeSchema }).strict(),
   output: z.object({ accessible: z.number().int(), secrets: secretRows }).strict(),
 });
+
+export const disconnectBitwarden = defineRpc({
+  name: "bitwarden.connection.disconnect",
+  input: z.object({ confirmed: z.literal(true) }).strict(),
+  output: z.object({ connected: z.literal(false) }).strict(),
+});

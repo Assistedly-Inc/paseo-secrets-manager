@@ -1,12 +1,13 @@
-import { mkdtemp, rm, writeFile, chmod } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, chmod, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { BitwardenActions } from "../server/bitwarden.js";
+import { BitwardenActions, disconnectFailed } from "../server/bitwarden.js";
 import { bitwardenAgentTools } from "../server/bitwarden-tools.js";
 import { Approvals } from "../server/approvals.js";
 import { sealBytes } from "../shared/sealing.js";
-import { TokenSubmissions } from "../server/token-submissions.js";
+import { saveFailed, TokenSubmissions } from "../server/token-submissions.js";
+import { disconnectBitwarden } from "../shared/contracts.js";
 import type { AgentToolContext } from "@getpaseo/plugin/server";
 
 const secretId = "07fa3545-e43b-41c3-9df1-8259ee5344eb";
@@ -63,6 +64,9 @@ printf '%s' '${JSON.stringify({ id: secretId, value: fakeServiceToken })}'
     read: async () => token.value,
     save: async (value: string) => {
       token.value = value;
+    },
+    delete: async () => {
+      token.value = "";
     },
   };
   await writeFile(
@@ -615,4 +619,163 @@ test("connection status verifies the saved token without returning metadata", as
   await expect(actions.connectionStatus()).resolves.toEqual({ connected: false });
   token.value = "invalid-fixture-token";
   await expect(actions.connectionStatus()).rejects.toThrow("Bitwarden operation unavailable");
+});
+
+test("disconnect requires explicit confirmation and has no credential fields", () => {
+  expect(disconnectBitwarden.input.safeParse({}).success).toBe(false);
+  expect(disconnectBitwarden.input.safeParse({ confirmed: false }).success).toBe(false);
+  expect(
+    disconnectBitwarden.input.safeParse({ confirmed: true, token: fakeMachineToken }).success,
+  ).toBe(false);
+  expect(disconnectBitwarden.input.parse({ confirmed: true })).toEqual({ confirmed: true });
+  expect(
+    disconnectBitwarden.output.safeParse({ connected: false, token: fakeMachineToken }).success,
+  ).toBe(false);
+});
+
+test("disconnect clears grants, cancels requests, and invalidates setup tickets without reading the token", async () => {
+  const { actions, approvals, tokens, token, request, directory } = await fixture();
+  const submissions = new TokenSubmissions();
+  cleanups.push(async () => submissions.close());
+  const ticket = submissions.begin();
+  const envelope = sealBytes(ticket, new TextEncoder().encode(newToken));
+  const target = await actions.eligible(choice);
+  approvals.add("granted", choice, target);
+  const pending = approvals.request("pending", "health", signal);
+  await vi.waitFor(() => expect(approvals.pendingAgents().agentIds).toEqual(["pending"]));
+  const read = vi.spyOn(tokens, "read");
+  // Invalid bws configuration must not prevent local deletion or be read by it.
+  await chmod(path.join(directory, "actions.json"), 0o644);
+  const disconnect = () =>
+    actions.disconnect(() => {
+      submissions.clear();
+      approvals.clear();
+    });
+  await expect(disconnect()).resolves.toEqual({ connected: false });
+  expect(token.value).toBe("");
+  await expect(pending).resolves.toEqual({ action: "health", status: "cancelled" });
+  expect(approvals.pendingAgents().agentIds).toEqual([]);
+  expect(approvals.list("granted").approvals).toEqual([]);
+  const consume = vi.fn(async () => ({}));
+  await expect(submissions.complete(ticket.id, envelope, consume)).rejects.toThrow(saveFailed);
+  expect(consume).not.toHaveBeenCalled();
+  await expect(disconnect()).resolves.toEqual({ connected: false });
+  expect(read).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+  await chmod(path.join(directory, "actions.json"), 0o600);
+  await expect(actions.connectionStatus()).resolves.toEqual({ connected: false });
+  await expect(approvals.request("pending", "health", signal)).rejects.toThrow();
+  await expect(actions.eligible(choice)).rejects.toThrow();
+  const fresh = submissions.begin();
+  await expect(
+    submissions.complete(fresh.id, sealBytes(fresh, new TextEncoder().encode(newToken)), (value) =>
+      actions.saveToken(value, () => approvals.clear()),
+    ),
+  ).resolves.toMatchObject({ accessible: 1 });
+  await expect(actions.eligible(choice)).resolves.not.toBe(target);
+});
+
+test("disconnect aborts started verification before it can reach the token store", async () => {
+  const { actions, tokens, token, directory, cli } = await fixture();
+  const reached = path.join(directory, "verifying");
+  // This local program never calls a network service; disconnect kills it while verifying.
+  await writeFile(
+    cli,
+    `#!/bin/sh
+: > '${reached}'
+exec /bin/sleep 60
+`,
+  );
+  const save = vi.spyOn(tokens, "save");
+  const onSaved = vi.fn();
+  const verifying = expect(actions.saveToken(newToken, onSaved)).rejects.toThrow();
+  await vi.waitFor(() => expect(stat(reached)).resolves.toBeDefined());
+  await expect(actions.disconnect(() => {})).resolves.toEqual({ connected: false });
+  await verifying;
+  expect(save).not.toHaveBeenCalled();
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(token.value).toBe("");
+});
+
+test("disconnect drains a started store write before deleting and rejects overlapping setup", async () => {
+  const { actions, tokens, token } = await fixture();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  vi.spyOn(tokens, "save").mockImplementationOnce(async (value) => {
+    entered.resolve();
+    await release.promise;
+    token.value = value;
+  });
+  const remove = vi.spyOn(tokens, "delete");
+  const onSaved = vi.fn();
+  const saving = expect(actions.saveToken(newToken, onSaved)).rejects.toThrow();
+  await entered.promise;
+  const deleting = actions.disconnect(() => {});
+  try {
+    expect(actions.disconnecting).toBe(true);
+    expect(remove).not.toHaveBeenCalled();
+    await expect(actions.disconnect(() => {})).rejects.toThrow(disconnectFailed);
+    await expect(actions.saveToken(newToken, onSaved)).rejects.toThrow();
+    await expect(actions.connectionStatus()).rejects.toThrow();
+  } finally {
+    release.resolve();
+  }
+  await saving;
+  await expect(deleting).resolves.toEqual({ connected: false });
+  expect(remove).toHaveBeenCalledOnce();
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(actions.disconnecting).toBe(false);
+  expect(token.value).toBe("");
+});
+
+test("disconnect invalidates a stale status read and sanitizes deletion errors", async () => {
+  const { actions, tokens, token, approvals } = await fixture();
+  approvals.add("chat", choice, await actions.eligible(choice));
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<string>();
+  vi.spyOn(tokens, "read").mockImplementationOnce(async () => {
+    entered.resolve();
+    return release.promise;
+  });
+  const stale = expect(actions.connectionStatus()).rejects.toThrow();
+  await entered.promise;
+  vi.spyOn(tokens, "delete").mockRejectedValueOnce(new Error(fakeMachineToken));
+  try {
+    await expect(actions.disconnect(() => approvals.clear())).rejects.toThrow(
+      new Error(disconnectFailed),
+    );
+  } finally {
+    release.resolve(fakeMachineToken);
+  }
+  await stale;
+  expect(token.value).toBe(fakeMachineToken);
+  expect(approvals.list("chat").approvals).toEqual([]);
+  await expect(actions.disconnect(() => approvals.clear())).resolves.toEqual({ connected: false });
+  expect(token.value).toBe("");
+});
+
+test("disconnect aborts in-flight grants and does not return a late service response", async () => {
+  const { actions, approvals, request } = await fixture();
+  const entered = Promise.withResolvers<AbortSignal | null | undefined>();
+  const response = Promise.withResolvers<Response>();
+  request.mockImplementationOnce(async (_, init) => {
+    entered.resolve(init?.signal);
+    // Simulate a response already in transit that cannot be recalled.
+    return response.promise;
+  });
+  approvals.add("chat", choice, await actions.eligible(choice));
+  const running = expect(approvals.run("chat", choice, signal)).rejects.toThrow();
+  const activeSignal = await entered.promise;
+  try {
+    await expect(actions.disconnect(() => approvals.clear())).resolves.toEqual({
+      connected: false,
+    });
+    expect(activeSignal?.aborted).toBe(true);
+    expect(approvals.list("chat").approvals).toEqual([]);
+  } finally {
+    response.resolve(new Response(fakeServiceToken));
+  }
+  await running;
+  await expect(approvals.run("chat", choice, signal)).rejects.toThrow();
+  expect(request).toHaveBeenCalledOnce();
 });

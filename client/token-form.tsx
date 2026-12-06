@@ -7,7 +7,7 @@ import { Button, Text, type TextInput as NativeTextInput, View } from "react-nat
 import type { z } from "zod";
 import { beginMachineToken, saveMachineToken } from "../shared/contracts.js";
 import { sealBytes } from "../shared/sealing.js";
-import { setConnectionStatus } from "./connection-status.js";
+import { disconnectEpoch, isDisconnecting, setConnectionStatus } from "./connection-status.js";
 
 const tokenPrompt = "Enter Bitwarden Secrets Access Token";
 
@@ -43,7 +43,8 @@ export function MachineTokenForm({
   }
 
   async function connect() {
-    if (disabled || saving.current || !value.current.trim()) return;
+    const epoch = disconnectEpoch(host.id);
+    if (disabled || saving.current || isDisconnecting(host.id) || !value.current.trim()) return;
     saving.current = true;
     const bytes = new TextEncoder().encode(value.current.trim());
     clear();
@@ -52,6 +53,7 @@ export function MachineTokenForm({
     let saved: SavedSecrets;
     try {
       const ticket = await begin({});
+      if (epoch !== disconnectEpoch(host.id)) return;
       const envelope = sealBytes(ticket, bytes);
       bytes.fill(0);
       ({ secrets: saved } = await save({ ticketId: ticket.id, envelope }));
@@ -63,6 +65,7 @@ export function MachineTokenForm({
       saving.current = false;
       setBusy(false);
     }
+    if (epoch !== disconnectEpoch(host.id)) return;
     setConnectionStatus(host.id, true);
     onConnected(saved);
   }

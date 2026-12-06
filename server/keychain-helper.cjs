@@ -18,6 +18,8 @@ async function main() {
     }
     if (!/^[\x21-\x7e]{1,4096}$/.test(token) || token.endsWith("\n")) throw new Error();
     await entry.setPassword(token);
+  } else if (operation === "delete") {
+    await entry.deletePassword();
   } else {
     throw new Error();
   }
