@@ -8,6 +8,8 @@ import type { z } from "zod";
 import { beginMachineToken, saveMachineToken } from "../shared/contracts.js";
 import { sealBytes } from "../shared/sealing.js";
 
+const tokenPrompt = "Enter Bitwarden Secrets Access Token";
+
 type SavedSecrets = z.output<typeof saveMachineToken.output>["secrets"];
 
 export function MachineTokenForm({
@@ -63,13 +65,12 @@ export function MachineTokenForm({
 
   return (
     <View style={{ gap: 8 }}>
-      <Text style={foreground}>Provide secrets</Text>
-      <Text style={foreground}>Machine access token</Text>
+      <Text style={foreground}>{tokenPrompt}</Text>
       <TextInput
         ref={input}
-        accessibilityLabel="Machine access token"
-        placeholder="Enter secret value"
-        placeholderTextColor={theme.colors.foregroundMuted}
+        accessibilityLabel={tokenPrompt}
+        returnKeyType="go"
+        onSubmitEditing={connect}
         secureTextEntry
         autoCorrect={false}
         autoCapitalize="none"
@@ -92,16 +93,12 @@ export function MachineTokenForm({
           },
         ]}
       />
-      <Text style={{ color: theme.colors.foregroundMuted }}>
-        Private input · Encrypted before sending · Saved on this host
-      </Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         <Button
-          title={busy ? "Connecting…" : "Connect"}
+          title={busy ? "Connecting…" : "Go"}
           disabled={busy || disabled || !hasToken}
           onPress={connect}
         />
-        <Button title="Clear form" disabled={busy || disabled || !hasToken} onPress={clear} />
         {onCancel ? <Button title="Cancel" disabled={busy || disabled} onPress={onCancel} /> : null}
       </View>
       {error ? (

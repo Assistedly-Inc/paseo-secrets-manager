@@ -170,7 +170,7 @@ export function BitwardenSettings({ theme }: PluginSurfaceProps) {
                   Selected: {choice.name}
                   {choice.actions.length === 0
                     ? ". Add an HTTPS action for it in actions.json to use it in a chat."
-                    : ". Approve it from the Bitwarden pill in a chat."}
+                    : ". Approve it from the Secrets pill in a chat."}
                 </Text>
               ) : null}
             </>

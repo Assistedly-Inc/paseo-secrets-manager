@@ -34,8 +34,8 @@ export default function contribute(client: PluginClientContext) {
         workspaceId: agent.workspaceId,
         agentId: agent.id,
         button: {
-          title: "Select Bitwarden secrets for this chat",
-          label: "Bitwarden",
+          title: "Secrets",
+          label: "Secrets",
           icon: "KeyRound",
           behavior: { kind: "popover", Content: BitwardenPicker },
         },
