@@ -1,4 +1,4 @@
-import { defineRpc } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { envelopeSchema, ticketSchema } from "./sealing.js";
 
@@ -61,7 +61,7 @@ export const listApprovals = defineRpc({
   input: z.object({ agentId }).strict(),
   output: z.object({
     request: z
-      .object({ action: actionName, revision, expiresAt: z.number() })
+      .object({ id: z.uuid(), action: actionName, revision, expiresAt: z.number() })
       .nullable()
       .optional(),
     approvals: z.array(
@@ -75,14 +75,19 @@ export const listApprovals = defineRpc({
     ),
   }),
 });
-export const dismissRequest = defineRpc({
-  name: "bitwarden.requests.dismiss",
-  input: z.object({ agentId, action: actionName, revision }).strict(),
-  output: z.object({ dismissed: z.boolean() }),
+export const pendingRequests = defineSubscription({
+  name: "bitwarden.requests.pending",
+  input: z.object({}).strict(),
+  event: z.object({ agentIds: z.array(agentId) }).strict(),
+});
+export const denyRequest = defineRpc({
+  name: "bitwarden.requests.deny",
+  input: z.object({ agentId, requestId: z.uuid() }).strict(),
+  output: z.object({ denied: z.boolean() }),
 });
 export const approve = defineRpc({
   name: "bitwarden.approvals.add",
-  input: selection.extend({ agentId, revision }),
+  input: selection.extend({ agentId, revision, requestId: z.uuid().optional() }).strict(),
   output: z.object({ expiresAt: z.number() }),
 });
 export const revoke = defineRpc({

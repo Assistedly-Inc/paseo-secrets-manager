@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Selection } from "../shared/contracts.js";
 import { unavailable, type BitwardenActions } from "./bitwarden.js";
 
@@ -12,7 +13,20 @@ export class ApprovalRequired extends Error {
   }
 }
 
+interface PendingRequest {
+  id: string;
+  action: string;
+  revision: string;
+  expiresAt: number;
+  finish(decision: Decision): void;
+}
+
+type Decision =
+  | { status: "approved"; grant: Grant }
+  | { status: "denied" | "expired" | "cancelled" };
+
 interface Grant {
+  reserved: boolean;
   agentId: string;
   selection: Selection;
   target: string;
@@ -25,10 +39,24 @@ interface Grant {
 
 export class Approvals {
   private readonly grants = new Map<string, Grant>();
-  private readonly requests = new Map<
-    string,
-    { action: string; revision: string; expiresAt: number }
-  >();
+  private readonly requests = new Map<string, PendingRequest>();
+  private readonly listeners = new Set<() => void>();
+
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    listener();
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  pendingAgents() {
+    return { agentIds: [...this.requests.keys()] };
+  }
+
+  private changed() {
+    for (const listener of this.listeners) listener();
+  }
   private generation = 0;
   private closed = false;
 
@@ -39,7 +67,6 @@ export class Approvals {
   }
 
   async request(agentId: string, action: string, signal: AbortSignal) {
-    // Capture lifecycle state around the asynchronous config read.
     const generation = this.generation;
     const revision = await this.actions.requestTarget(action, signal);
     this.prune();
@@ -47,49 +74,124 @@ export class Approvals {
       this.closed ||
       signal.aborted ||
       generation !== this.generation ||
-      (this.requests.size >= limit && !this.requests.has(agentId))
+      this.requests.size >= limit ||
+      this.requests.has(agentId)
     )
       throw new Error(unavailable);
-    const current = this.requests.get(agentId);
-    if (current) {
-      if (current.action !== action || current.revision !== revision) throw new Error(unavailable);
-      return { action, expiresAt: current.expiresAt };
-    }
-    const expiresAt = Date.now() + lifetimeMs;
-    this.requests.set(agentId, { action, revision, expiresAt });
-    return { action, expiresAt };
+    const decision = await this.waitForDecision(agentId, action, revision, signal);
+    if (decision.status !== "approved") return { action, status: decision.status };
+    const result = await this.runGrant(decision.grant, signal);
+    return { ...result, action };
   }
 
-  dismiss(agentId: string, action: string, revision: string) {
+  private waitForDecision(agentId: string, action: string, revision: string, signal: AbortSignal) {
+    let resolve!: (decision: Decision) => void;
+    const promise = new Promise<Decision>((settle) => {
+      resolve = settle;
+    });
+    const abort = () => finish({ status: "cancelled" });
+    const finish = (decision: Decision) => {
+      if (this.requests.get(agentId) !== request) return;
+      this.requests.delete(agentId);
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      resolve(decision);
+      this.changed();
+    };
+    const request = {
+      id: randomUUID(),
+      action,
+      revision,
+      expiresAt: Date.now() + lifetimeMs,
+      finish,
+    };
+    const timer = setTimeout(() => finish({ status: "expired" }), lifetimeMs);
+    timer.unref();
+    this.requests.set(agentId, request);
+    signal.addEventListener("abort", abort, { once: true });
+    this.changed();
+    return promise;
+  }
+
+  deny(agentId: string, id: string) {
+    this.prune();
     const request = this.requests.get(agentId);
-    return (
-      request?.action === action && request.revision === revision && this.requests.delete(agentId)
-    );
+    if (!request || request.id !== id) return false;
+    request.finish({ status: "denied" });
+    return true;
+  }
+
+  approveRequest(agentId: string, id: string, selection: Selection, target: string) {
+    this.prune();
+    const request = this.requests.get(agentId);
+    if (
+      !request ||
+      request.id !== id ||
+      request.action !== selection.action ||
+      request.revision !== target
+    )
+      throw new Error(unavailable);
+    const grant = this.createGrant(agentId, selection, target, true);
+    request.finish({ status: "approved", grant });
+    return { expiresAt: grant.expiresAt };
   }
 
   add(agentId: string, selection: Selection, target: string) {
     this.prune();
+    if (this.requests.get(agentId)?.action === selection.action) throw new Error(unavailable);
+    return { expiresAt: this.createGrant(agentId, selection, target, false).expiresAt };
+  }
+
+  private createGrant(agentId: string, selection: Selection, target: string, reserved: boolean) {
     const key = this.key(agentId, selection);
     if (this.closed || (this.grants.size >= limit && !this.grants.has(key)))
+      throw new Error(unavailable);
+    const existing = this.grants.get(key);
+    if (existing?.reserved && (!existing.used || existing.outcome === "in-flight"))
       throw new Error(unavailable);
     this.revoke(agentId, selection);
     const controller = new AbortController();
     const expiresAt = Date.now() + lifetimeMs;
     const timer = setTimeout(() => this.revoke(agentId, selection), lifetimeMs);
     timer.unref();
-    this.grants.set(key, { agentId, selection, target, expiresAt, used: false, controller, timer });
-    this.dismiss(agentId, selection.action, target);
-    return { expiresAt };
+    const grant = {
+      agentId,
+      selection,
+      target,
+      expiresAt,
+      used: false,
+      reserved,
+      controller,
+      timer,
+    };
+    this.grants.set(key, grant);
+    return grant;
   }
 
   list(agentId: string) {
     this.prune();
+    const pending = this.requests.get(agentId);
     return {
-      request: this.requests.get(agentId) ?? null,
+      request: pending
+        ? {
+            id: pending.id,
+            action: pending.action,
+            revision: pending.revision,
+            expiresAt: pending.expiresAt,
+          }
+        : null,
       approvals: [...this.grants.values()]
         .filter((grant) => grant.agentId === agentId)
-        .map(({ selection: { secretId, action }, expiresAt, used, outcome }) =>
-          used ? { secretId, action, expiresAt, used, outcome } : { secretId, action, expiresAt },
+        .map(({ selection: { secretId, action }, expiresAt, used, reserved, outcome }) =>
+          used || reserved
+            ? {
+                secretId,
+                action,
+                expiresAt,
+                used: true,
+                outcome: outcome ?? ("in-flight" as const),
+              }
+            : { secretId, action, expiresAt },
         ),
     };
   }
@@ -97,7 +199,11 @@ export class Approvals {
   async run(agentId: string, selection: Selection, signal: AbortSignal) {
     this.prune();
     const grant = this.grants.get(this.key(agentId, selection));
-    if (!grant || grant.used) throw new ApprovalRequired();
+    if (!grant || grant.used || grant.reserved) throw new ApprovalRequired();
+    return this.runGrant(grant, signal);
+  }
+
+  private async runGrant(grant: Grant, signal: AbortSignal) {
     let claimedByThisCall = false;
     const claimAttempt = () => {
       if (grant.used || grant.controller.signal.aborted || Date.now() >= grant.expiresAt)
@@ -109,7 +215,7 @@ export class Approvals {
     };
     try {
       const result = await this.actions.run(
-        selection,
+        grant.selection,
         grant.target,
         claimAttempt,
         signal,
@@ -118,15 +224,18 @@ export class Approvals {
       grant.outcome = result.status;
       return result;
     } catch (error) {
-      if (grant.outcome === "in-flight" && claimedByThisCall) grant.outcome = "no-result";
+      if (grant.reserved || (grant.outcome === "in-flight" && claimedByThisCall)) {
+        grant.used = true;
+        grant.outcome = "no-result";
+      }
       throw error;
     }
   }
 
   private prune() {
     const now = Date.now();
-    for (const [agentId, request] of this.requests)
-      if (request.expiresAt <= now) this.requests.delete(agentId);
+    for (const request of this.requests.values())
+      if (request.expiresAt <= now) request.finish({ status: "expired" });
     for (const grant of this.grants.values())
       if (grant.expiresAt <= now) this.revoke(grant.agentId, grant.selection);
   }
@@ -143,14 +252,14 @@ export class Approvals {
 
   revokeAgent(agentId: string) {
     this.generation++;
-    this.requests.delete(agentId);
+    this.requests.get(agentId)?.finish({ status: "cancelled" });
     for (const grant of this.grants.values())
       if (grant.agentId === agentId) this.revoke(agentId, grant.selection);
   }
 
   clear() {
     this.generation++;
-    this.requests.clear();
+    for (const request of this.requests.values()) request.finish({ status: "cancelled" });
     for (const grant of this.grants.values()) this.revoke(grant.agentId, grant.selection);
   }
 

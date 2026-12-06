@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { Button, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
-import { approve, catalog, dismissRequest, listApprovals, revoke } from "../shared/contracts.js";
+import { approve, catalog, denyRequest, listApprovals, revoke } from "../shared/contracts.js";
 
 import { actionDescription, actionTitle } from "./action-copy.js";
 import { approvableActions } from "./secret-refs.js";
@@ -70,7 +70,7 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
   const list = useRpc(listApprovals);
   const grant = useRpc(approve);
   const remove = useRpc(revoke);
-  const dismiss = useRpc(dismissRequest);
+  const dismiss = useRpc(denyRequest);
   const [result, setResult] = useState<Catalog | null>(null);
   const [approvals, setApprovals] = useState<Approved>([]);
   const [pending, setPending] = useState<z.output<typeof listApprovals.output>["request"]>(null);
@@ -136,16 +136,23 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
   const target =
     requested &&
     result &&
-    approvableActions(result, approved, "").find(
+    result.entries.find(
       ({ action, revision }) => action === requested.action && revision === requested.revision,
     );
-  const matches = available.filter((entry) => entry !== target);
+  const matches = available.filter((entry) => entry.action !== requested?.action);
 
-  function approveOnce({ secretId, action, revision }: Catalog["entries"][number]) {
+  function approveOnce(
+    { secretId, action, revision }: Catalog["entries"][number],
+    requestId?: string,
+  ) {
     perform(async () => {
-      await grant({ agentId, secretId, action, revision });
+      await grant({ agentId, secretId, action, revision, ...(requestId ? { requestId } : {}) });
       updateApprovals(await list({ agentId }));
-      setMessage("Approved for one request. Tell the agent to continue.");
+      setMessage(
+        requestId
+          ? "Approved. Running the requested action."
+          : "Approved for one use in this chat.",
+      );
     });
   }
 
@@ -197,7 +204,12 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
         onDismiss={() =>
           requested &&
           perform(async () => {
-            await dismiss({ agentId, action: requested.action, revision: requested.revision });
+            const { denied } = await dismiss({ agentId, requestId: requested.id });
+            setMessage(
+              denied
+                ? "Denied. No request was sent."
+                : "This approval request is no longer pending.",
+            );
             updateApprovals(await list({ agentId }));
           })
         }
@@ -323,7 +335,7 @@ function RequestedAction({
   green: string;
   busy: boolean;
   refreshing: boolean;
-  onApprove(entry: Catalog["entries"][number]): void;
+  onApprove(entry: Catalog["entries"][number], requestId?: string): void;
   onDismiss(): void;
 }) {
   return (
@@ -336,12 +348,13 @@ function RequestedAction({
           muted={muted}
           green={green}
           disabled={busy || refreshing}
-          onApprove={() => onApprove(target)}
+          onApprove={() => onApprove(target, requested.id)}
+          key={requested.id}
         />
       ) : (
         <Text style={muted}>Requested: {requested.action} · Not available for approval</Text>
       )}
-      <Button title="Dismiss request" disabled={busy} onPress={onDismiss} />
+      <Button title="Deny" disabled={busy} onPress={onDismiss} />
     </View>
   );
 }
@@ -421,7 +434,7 @@ function ActionLists({
   green: string;
   busy: boolean;
   refreshing: boolean;
-  onApprove(entry: Catalog["entries"][number]): void;
+  onApprove(entry: Catalog["entries"][number], requestId?: string): void;
   onDismiss(): void;
   onRevoke(secretId: string, action: string): void;
 }) {

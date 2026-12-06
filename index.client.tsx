@@ -3,6 +3,7 @@ import { SecretsKeyIcon } from "./client/connection-icon.js";
 import { BitwardenSettings } from "./client/connect.js";
 import { BitwardenMention } from "./client/mention.js";
 import { BitwardenPicker } from "./client/picker.js";
+import { pendingRequests } from "./shared/contracts.js";
 
 export default function contribute(client: PluginClientContext) {
   client.addSettingsScreen({
@@ -17,6 +18,23 @@ export default function contribute(client: PluginClientContext) {
   });
   const pills = new Map<string, PluginButtonRegistration>();
   const lifetime = new AbortController();
+  let pending = new Set<string>();
+  const label = (id: string) => (pending.has(id) ? "Secrets · Approval needed" : "Secrets");
+  const pendingSubscription = client.subscribe(
+    pendingRequests,
+    {},
+    ({ agentIds }) => {
+      pending = new Set(agentIds);
+      for (const [id, pill] of pills) pill.update({ label: label(id), title: label(id) });
+    },
+    {
+      onClosed: () => {
+        pending.clear();
+        for (const pill of pills.values()) pill.update({ label: "Secrets", title: "Secrets" });
+      },
+    },
+  );
+  void pendingSubscription.ready.catch(() => undefined);
   function remove(id: string) {
     pills.get(id)?.remove();
     pills.delete(id);
@@ -35,8 +53,8 @@ export default function contribute(client: PluginClientContext) {
         workspaceId: agent.workspaceId,
         agentId: agent.id,
         button: {
-          title: "Secrets",
-          label: "Secrets",
+          title: label(agent.id),
+          label: label(agent.id),
           icon: SecretsKeyIcon,
           behavior: { kind: "popover", Content: BitwardenPicker },
         },
@@ -62,6 +80,7 @@ export default function contribute(client: PluginClientContext) {
     })
     .catch(() => undefined);
   return () => {
+    pendingSubscription();
     removeMention();
     lifetime.abort();
     for (const id of pills.keys()) remove(id);

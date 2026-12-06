@@ -485,25 +485,81 @@ test("Firecrawl search uses one approved fixed query and returns only bounded pu
   expect(request).toHaveBeenCalledTimes(2);
 });
 
-test("requests are chat-scoped, name-only and never grant access", async () => {
-  const { approvals, request } = await fixture();
+test("approving resumes the exact waiting tool once, without using unrelated approvals", async () => {
+  const { actions, approvals, request } = await fixture();
   const [list, run, ask] = bitwardenAgentTools(approvals);
-  const result = await ask.execute({ action: "health" }, context("chat-a"));
-  expect(result.structuredContent).toEqual({
-    action: "health",
-    status: "pending",
-    expiresAt: expect.any(Number),
-  });
+  const other = { ...choice, action: "other" };
+  approvals.add("chat-a", other, "other-revision");
+  const pending = ask.execute({ action: "health" }, context("chat-a"));
+  await vi.waitFor(() => expect(approvals.pendingAgents()).toEqual({ agentIds: ["chat-a"] }));
+  const { id, revision } = approvals.list("chat-a").request!;
   expect(ask.input.safeParse({ action: "health", agentId: "chat-b" }).success).toBe(false);
   expect((await ask.execute({ action: "unknown" }, context("chat-a"))).isError).toBe(true);
-  expect(approvals.list("chat-b").request).toBeNull();
-  expect((await list.execute({}, context("chat-a"))).structuredContent).toEqual({ approvals: [] });
+  expect((await ask.execute({ action: "health" }, context("chat-a"))).isError).toBe(true);
+  expect(() => approvals.approveRequest("chat-b", id, choice, revision)).toThrow();
+  expect(() => approvals.approveRequest("chat-a", id, other, revision)).toThrow();
+  expect(() => approvals.add("chat-a", choice, revision)).toThrow();
   expect((await run.execute(choice, context("chat-a"))).isError).toBe(true);
   expect(request).not.toHaveBeenCalled();
-  const pending = approvals.list("chat-a").request!;
-  expect(approvals.dismiss("chat-b", pending.action, pending.revision)).toBe(false);
-  expect(approvals.dismiss("chat-a", pending.action, pending.revision)).toBe(true);
+  approvals.approveRequest("chat-a", id, choice, await actions.eligible(choice));
+  expect(() => approvals.approveRequest("chat-a", id, choice, revision)).toThrow();
+  expect((await run.execute(choice, context("chat-a"))).isError).toBe(true);
+  expect((await pending).structuredContent).toEqual({ action: "health", status: 200 });
   expect(approvals.list("chat-a").request).toBeNull();
+  expect((await list.execute({}, context("chat-a"))).structuredContent).toEqual({
+    approvals: [expect.objectContaining(other)],
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test("denial unblocks the agent without a request, and stale clicks cannot approve a new call", async () => {
+  const { approvals, request } = await fixture();
+  const rejected = approvals.request("chat", "health", signal);
+  await vi.waitFor(() => expect(approvals.list("chat").request).not.toBeNull());
+  const first = approvals.list("chat").request!;
+  expect(approvals.deny("another-chat", first.id)).toBe(false);
+  expect(approvals.deny("chat", first.id)).toBe(true);
+  await expect(rejected).resolves.toEqual({ action: "health", status: "denied" });
+  const controller = new AbortController();
+  const next = approvals.request("chat", "health", controller.signal);
+  await vi.waitFor(() => expect(approvals.list("chat").request).not.toBeNull());
+  expect(approvals.deny("chat", first.id)).toBe(false);
+  expect(() => approvals.approveRequest("chat", first.id, choice, first.revision)).toThrow();
+  controller.abort();
+  await expect(next).resolves.toEqual({ action: "health", status: "cancelled" });
+  expect(approvals.pendingAgents()).toEqual({ agentIds: [] });
+  expect(request).not.toHaveBeenCalled();
+});
+
+test("the pending badge clears when the request expires or credentials are replaced", async () => {
+  const { approvals, request } = await fixture();
+  const seen = vi.fn(() => approvals.pendingAgents());
+  const stop = approvals.subscribe(seen);
+  const clock = vi.spyOn(Date, "now");
+  try {
+    const pending = approvals.request("chat", "health", signal);
+    await vi.waitFor(() => expect(approvals.list("chat").request).not.toBeNull());
+    const expired = approvals.list("chat").request!;
+    clock.mockReturnValue(expired.expiresAt);
+    expect(() => approvals.approveRequest("chat", expired.id, choice, expired.revision)).toThrow();
+    await expect(pending).resolves.toEqual({ action: "health", status: "expired" });
+    clock.mockRestore();
+    const replaced = approvals.request("chat", "health", signal);
+    await vi.waitFor(() => expect(approvals.list("chat").request).not.toBeNull());
+    approvals.clear();
+    await expect(replaced).resolves.toEqual({ action: "health", status: "cancelled" });
+    expect(seen.mock.results.map(({ value }) => value.agentIds)).toEqual([
+      [],
+      ["chat"],
+      [],
+      ["chat"],
+      [],
+    ]);
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+    stop();
+  }
 });
 
 test("one approval sends at most one read even across concurrent runs", async () => {

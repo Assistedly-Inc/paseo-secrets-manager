@@ -5,7 +5,8 @@ import {
   beginMachineToken,
   catalog,
   connectionStatus,
-  dismissRequest,
+  denyRequest,
+  pendingRequests,
   listApprovals,
   listSecrets,
   revoke,
@@ -34,10 +35,17 @@ const contribute: PluginServerContribution = (server) => {
   server.handle(catalog, () => actions.catalog());
   server.handle(listSecrets, () => actions.secrets());
   server.handle(listApprovals, ({ agentId }) => approvals.list(agentId));
-  server.handle(dismissRequest, ({ agentId, action, revision }) => ({
-    dismissed: approvals.dismiss(agentId, action, revision),
+  server.handle(pendingRequests, (_, { push, signal }) => {
+    const stop = approvals.subscribe(() => {
+      void push(approvals.pendingAgents()).catch(() => undefined);
+    });
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
+  server.handle(denyRequest, ({ agentId, requestId }) => ({
+    denied: approvals.deny(agentId, requestId),
   }));
-  server.handle(approve, async ({ agentId, revision, ...selection }, { paseo }) => {
+  server.handle(approve, async ({ agentId, revision, requestId, ...selection }, { paseo }) => {
     const credentialRevision = actions.credentialRevision;
     const target = await actions.eligible(selection);
     if (target !== revision) throw new Error(unavailable);
@@ -45,7 +53,9 @@ const contribute: PluginServerContribution = (server) => {
     await agent.refresh();
     if (!agent.cwd || agent.archivedAt || actions.credentialRevision !== credentialRevision)
       throw new Error(unavailable);
-    return approvals.add(agentId, selection, target);
+    return requestId
+      ? approvals.approveRequest(agentId, requestId, selection, target)
+      : approvals.add(agentId, selection, target);
   });
   server.handle(revoke, ({ agentId, ...selection }) => ({
     revoked: approvals.revoke(agentId, selection),
