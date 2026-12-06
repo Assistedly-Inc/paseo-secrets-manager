@@ -7,17 +7,12 @@ import { Button, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { approve, catalog, dismissRequest, listApprovals, revoke } from "../shared/contracts.js";
 
+import { actionDescription, actionTitle } from "./action-copy.js";
 import { approvableActions } from "./secret-refs.js";
 import { MachineTokenForm } from "./token-form.js";
 
 type Catalog = z.output<typeof catalog.output>;
 type Approved = z.output<typeof listApprovals.output>["approvals"];
-
-function actionImpact({ auth, method }: Pick<Catalog["entries"][number], "auth" | "method">) {
-  if (auth === "firecrawl-search") return "Uses Firecrawl credits";
-  if (method === "POST" || method === "PUT") return "May change live data";
-  return "Read";
-}
 
 function approvalStatus({
   used,
@@ -186,6 +181,7 @@ function Picker({ agentId, theme, layout }: PluginButtonContentProps & { agentId
         requested={requested}
         target={target}
         approved={approved}
+        entries={result?.entries ?? []}
         matches={matches}
         empty={available.length === 0}
         connected={Boolean(result?.connected)}
@@ -241,26 +237,37 @@ function ActionRow({
   disabled: boolean;
   onApprove(): void;
 }) {
+  const [details, setDetails] = useState(false);
   return (
     <View style={{ gap: 4 }}>
       <Text style={{ color: green, fontWeight: "600" }}>
         {requested ? "Requested: " : ""}
-        {entry.action}
+        {actionTitle(entry)}
       </Text>
-      <Text style={muted}>
-        {entry.name} · {entry.auth}
-      </Text>
-      <Text selectable style={foreground}>
-        {entry.method} {entry.url}
-      </Text>
-      <Text style={muted}>
-        {actionImpact(entry)}
-        {entry.binding ? " · Binding: " + entry.binding : ""}
-      </Text>
-      {entry.query && (
-        <Text selectable style={foreground}>
-          Search query: {entry.query}
-        </Text>
+      <Text style={muted}>{actionDescription(entry)}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: details }}
+        onPress={() => setDetails(!details)}
+        style={{ minHeight: 32, justifyContent: "center" }}
+      >
+        <Text style={foreground}>{details ? "Hide action details" : "View action details"}</Text>
+      </Pressable>
+      {details && (
+        <View style={{ gap: 4 }}>
+          <Text selectable style={foreground}>
+            {entry.action} · {entry.name} · {entry.auth}
+          </Text>
+          <Text selectable style={foreground}>
+            {entry.method} {entry.url}
+          </Text>
+          {entry.binding && <Text style={foreground}>Worker binding: {entry.binding}</Text>}
+          {entry.query && (
+            <Text selectable style={foreground}>
+              Configured search: {entry.query}
+            </Text>
+          )}
+        </View>
       )}
       <ApprovalButton color={green} title="Approve once" disabled={disabled} onPress={onApprove} />
     </View>
@@ -338,12 +345,14 @@ function RequestedAction({
 
 function ApprovedList({
   approved,
+  entries,
   theme,
   foreground,
   busy,
   onRevoke,
 }: {
   approved: Approved;
+  entries: Catalog["entries"];
   theme: PluginButtonContentProps["theme"];
   foreground: TextColor;
   busy: boolean;
@@ -354,19 +363,23 @@ function ApprovedList({
       <Text accessibilityRole="header" style={foreground}>
         Approved
       </Text>
-      {approved.map(({ secretId, action, expiresAt, used, outcome }) => (
-        <View key={`${secretId}:${action}`} style={{ gap: 4 }}>
-          <Text selectable style={foreground}>
-            {action} · {approvalStatus({ used, outcome, expiresAt })}
-          </Text>
-          <ApprovalButton
-            color={theme.colors.statusDanger}
-            title={`Revoke ${action}`}
-            disabled={busy}
-            onPress={() => onRevoke(secretId, action)}
-          />
-        </View>
-      ))}
+      {approved.map(({ secretId, action, expiresAt, used, outcome }) => {
+        const entry = entries.find((item) => item.action === action && item.secretId === secretId);
+        const title = entry ? actionTitle(entry) : action;
+        return (
+          <View key={`${secretId}:${action}`} style={{ gap: 4 }}>
+            <Text selectable style={foreground}>
+              {title} · {approvalStatus({ used, outcome, expiresAt })}
+            </Text>
+            <ApprovalButton
+              color={theme.colors.statusDanger}
+              title={`Revoke ${title}`}
+              disabled={busy}
+              onPress={() => onRevoke(secretId, action)}
+            />
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -375,6 +388,7 @@ function ActionLists({
   requested,
   target,
   approved,
+  entries,
   matches,
   empty,
   connected,
@@ -392,6 +406,8 @@ function ActionLists({
   requested: z.output<typeof listApprovals.output>["request"];
   target: Catalog["entries"][number] | null | undefined;
   approved: Approved;
+  entries: Catalog["entries"];
+
   matches: Catalog["entries"];
   empty: boolean;
   connected: boolean;
@@ -429,6 +445,7 @@ function ActionLists({
       {approved.length > 0 && (
         <ApprovedList
           approved={approved}
+          entries={entries}
           theme={theme}
           foreground={foreground}
           busy={busy}
