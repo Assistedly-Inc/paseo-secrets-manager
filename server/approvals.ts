@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { Selection } from "../shared/contracts.js";
+import type { z } from "zod";
+import {
+  listApprovals,
+  researchInput,
+  type ResearchInput,
+  type Selection,
+} from "../shared/contracts.js";
 import { unavailable, type BitwardenActions } from "./bitwarden.js";
+import { researchAction } from "./firecrawl-research.js";
 
 const lifetimeMs = 10 * 60_000;
 const limit = 128;
@@ -13,11 +20,17 @@ export class ApprovalRequired extends Error {
   }
 }
 
+interface ResearchRequest {
+  input: ResearchInput;
+  secretId: string;
+}
+
 interface PendingRequest {
   id: string;
   action: string;
   revision: string;
   expiresAt: number;
+  research?: ResearchRequest;
   finish(decision: Decision): void;
 }
 
@@ -27,6 +40,7 @@ type Decision =
 
 interface Grant {
   reserved: boolean;
+  research?: ResearchInput;
   agentId: string;
   selection: Selection;
   target: string;
@@ -62,13 +76,35 @@ export class Approvals {
 
   constructor(private readonly actions: BitwardenActions) {}
 
-  private key(agentId: string, { secretId, action }: Selection) {
-    return JSON.stringify([agentId, secretId, action]);
+  private key(agentId: string, { secretId, action }: Selection, research = false) {
+    return JSON.stringify([agentId, secretId, action, research]);
   }
 
   async request(agentId: string, action: string, signal: AbortSignal) {
     const generation = this.generation;
     const revision = await this.actions.requestTarget(action, signal);
+    return this.requestOnce(agentId, action, revision, generation, signal);
+  }
+
+  async requestResearch(agentId: string, input: ResearchInput, signal: AbortSignal) {
+    const generation = this.generation;
+    const validated = researchInput.safeParse(input);
+    if (!validated.success) throw new Error(unavailable);
+    const { revision, secretId } = await this.actions.researchTarget(validated.data, signal);
+    return this.requestOnce(agentId, researchAction, revision, generation, signal, {
+      input: validated.data,
+      secretId,
+    });
+  }
+
+  private async requestOnce(
+    agentId: string,
+    action: string,
+    revision: string,
+    generation: number,
+    signal: AbortSignal,
+    research?: ResearchRequest,
+  ) {
     this.prune();
     if (
       this.closed ||
@@ -78,13 +114,19 @@ export class Approvals {
       this.requests.has(agentId)
     )
       throw new Error(unavailable);
-    const decision = await this.waitForDecision(agentId, action, revision, signal);
+    const decision = await this.waitForDecision(agentId, action, revision, signal, research);
     if (decision.status !== "approved") return { action, status: decision.status };
     const result = await this.runGrant(decision.grant, signal);
     return { ...result, action };
   }
 
-  private waitForDecision(agentId: string, action: string, revision: string, signal: AbortSignal) {
+  private waitForDecision(
+    agentId: string,
+    action: string,
+    revision: string,
+    signal: AbortSignal,
+    research?: ResearchRequest,
+  ) {
     let resolve!: (decision: Decision) => void;
     const promise = new Promise<Decision>((settle) => {
       resolve = settle;
@@ -104,6 +146,7 @@ export class Approvals {
       revision,
       expiresAt: Date.now() + lifetimeMs,
       finish,
+      research,
     };
     const timer = setTimeout(() => finish({ status: "expired" }), lifetimeMs);
     timer.unref();
@@ -126,6 +169,7 @@ export class Approvals {
     const request = this.requests.get(agentId);
     if (
       !request ||
+      request.research ||
       request.id !== id ||
       request.action !== selection.action ||
       request.revision !== target
@@ -136,23 +180,48 @@ export class Approvals {
     return { expiresAt: grant.expiresAt };
   }
 
+  approveResearch(agentId: string, id: string, revision: string) {
+    this.prune();
+    const request = this.requests.get(agentId);
+    if (!request?.research || request.id !== id || request.revision !== revision)
+      throw new Error(unavailable);
+    const { secretId, input } = request.research;
+    const grant = this.createGrant(
+      agentId,
+      { secretId, action: researchAction },
+      revision,
+      true,
+      input,
+    );
+    request.finish({ status: "approved", grant });
+    return { expiresAt: grant.expiresAt };
+  }
+
   add(agentId: string, selection: Selection, target: string) {
     this.prune();
-    if (this.requests.get(agentId)?.action === selection.action) throw new Error(unavailable);
+    const pending = this.requests.get(agentId);
+    if (pending && !pending.research && pending.action === selection.action)
+      throw new Error(unavailable);
     return { expiresAt: this.createGrant(agentId, selection, target, false).expiresAt };
   }
 
-  private createGrant(agentId: string, selection: Selection, target: string, reserved: boolean) {
-    const key = this.key(agentId, selection);
+  private createGrant(
+    agentId: string,
+    selection: Selection,
+    target: string,
+    reserved: boolean,
+    research?: ResearchInput,
+  ) {
+    const key = this.key(agentId, selection, Boolean(research));
     if (this.closed || (this.grants.size >= limit && !this.grants.has(key)))
       throw new Error(unavailable);
     const existing = this.grants.get(key);
     if (existing?.reserved && (!existing.used || existing.outcome === "in-flight"))
       throw new Error(unavailable);
-    this.revoke(agentId, selection);
+    this.revoke(agentId, selection, Boolean(research));
     const controller = new AbortController();
     const expiresAt = Date.now() + lifetimeMs;
-    const timer = setTimeout(() => this.revoke(agentId, selection), lifetimeMs);
+    const timer = setTimeout(() => this.revoke(agentId, selection, Boolean(research)), lifetimeMs);
     timer.unref();
     const grant = {
       agentId,
@@ -161,6 +230,7 @@ export class Approvals {
       expiresAt,
       used: false,
       reserved,
+      research,
       controller,
       timer,
     };
@@ -168,7 +238,7 @@ export class Approvals {
     return grant;
   }
 
-  list(agentId: string) {
+  list(agentId: string): z.output<typeof listApprovals.output> {
     this.prune();
     const pending = this.requests.get(agentId);
     return {
@@ -178,20 +248,25 @@ export class Approvals {
             action: pending.action,
             revision: pending.revision,
             expiresAt: pending.expiresAt,
+            ...(pending.research ? { research: structuredClone(pending.research) } : {}),
           }
         : null,
       approvals: [...this.grants.values()]
         .filter((grant) => grant.agentId === agentId)
-        .map(({ selection: { secretId, action }, expiresAt, used, reserved, outcome }) =>
-          used || reserved
-            ? {
-                secretId,
-                action,
-                expiresAt,
-                used: true,
-                outcome: outcome ?? ("in-flight" as const),
-              }
-            : { secretId, action, expiresAt },
+        .map(
+          ({ selection: { secretId, action }, expiresAt, used, reserved, outcome, research }) => {
+            const row: z.output<typeof listApprovals.output>["approvals"][number] = {
+              secretId,
+              action,
+              expiresAt,
+            };
+            if (used || reserved) {
+              row.used = true;
+              row.outcome = outcome ?? "in-flight";
+            }
+            if (research) row.research = true;
+            return row;
+          },
         ),
     };
   }
@@ -214,13 +289,16 @@ export class Approvals {
       return true;
     };
     try {
-      const result = await this.actions.run(
+      const args = [
         grant.selection,
         grant.target,
         claimAttempt,
         signal,
         grant.controller.signal,
-      );
+      ] as const;
+      const result = grant.research
+        ? await this.actions.runResearch(grant.research, ...args)
+        : await this.actions.run(...args);
       grant.outcome = result.status;
       return result;
     } catch (error) {
@@ -237,11 +315,12 @@ export class Approvals {
     for (const request of this.requests.values())
       if (request.expiresAt <= now) request.finish({ status: "expired" });
     for (const grant of this.grants.values())
-      if (grant.expiresAt <= now) this.revoke(grant.agentId, grant.selection);
+      if (grant.expiresAt <= now)
+        this.revoke(grant.agentId, grant.selection, Boolean(grant.research));
   }
 
-  revoke(agentId: string, selection: Selection) {
-    const key = this.key(agentId, selection);
+  revoke(agentId: string, selection: Selection, research = false) {
+    const key = this.key(agentId, selection, Boolean(research));
     const grant = this.grants.get(key);
     if (!grant) return false;
     this.grants.delete(key);
@@ -254,13 +333,14 @@ export class Approvals {
     this.generation++;
     this.requests.get(agentId)?.finish({ status: "cancelled" });
     for (const grant of this.grants.values())
-      if (grant.agentId === agentId) this.revoke(agentId, grant.selection);
+      if (grant.agentId === agentId) this.revoke(agentId, grant.selection, Boolean(grant.research));
   }
 
   clear() {
     this.generation++;
     for (const request of this.requests.values()) request.finish({ status: "cancelled" });
-    for (const grant of this.grants.values()) this.revoke(grant.agentId, grant.selection);
+    for (const grant of this.grants.values())
+      this.revoke(grant.agentId, grant.selection, Boolean(grant.research));
   }
 
   close() {

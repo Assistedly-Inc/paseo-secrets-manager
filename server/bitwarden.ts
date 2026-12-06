@@ -1,11 +1,25 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { execCommand } from "@getpaseo/plugin/server";
 import { constants } from "node:fs";
 import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { actionName, secretId, type Selection } from "../shared/contracts.js";
+import {
+  actionName,
+  researchInput,
+  secretId,
+  type ResearchInput,
+  type Selection,
+} from "../shared/contracts.js";
+import { containsCredential } from "./firecrawl-search.js";
+import {
+  publicPageUrl,
+  researchAction,
+  researchRequest,
+  researchValue,
+  summarizeResearch,
+} from "./firecrawl-research.js";
 import type { TokenStore } from "./token-store.js";
 
 import {
@@ -27,13 +41,19 @@ const configSchema = z
         return url.protocol === "https:" && url.href === `${url.origin}/`;
       })
       .default(defaultServerUrl),
+    firecrawlResearch: z.unknown().optional(),
     actions: z.record(z.string(), z.unknown()),
   })
   .strict();
 function parseConfig(contents: string) {
-  const { actions: rawActions, ...connection } = configSchema.parse(JSON.parse(contents));
+  const {
+    actions: rawActions,
+    firecrawlResearch: rawResearch,
+    ...connection
+  } = configSchema.parse(JSON.parse(contents));
   const actions: Record<string, Action> = Object.create(null);
-  let invalidActions = 0;
+  const research = z.object({ secretId }).strict().safeParse(rawResearch);
+  let invalidActions = rawResearch !== undefined && !research.success ? 1 : 0;
   for (const [name, raw] of Object.entries(rawActions)) {
     const action = actionSchema.safeParse(raw);
     if (!actionName.safeParse(name).success || !action.success) {
@@ -42,7 +62,13 @@ function parseConfig(contents: string) {
     }
     actions[name] = action.data;
   }
-  return { ...connection, actions, invalidActions };
+  return {
+    ...connection,
+    firecrawlResearch: research.data,
+    actions,
+    invalidActions,
+    configRevision: createHash("sha256").update(contents).digest("hex"),
+  };
 }
 type Config = ReturnType<typeof parseConfig>;
 const metadataSchema = z.array(z.object({ id: secretId, key: z.string() }));
@@ -83,6 +109,7 @@ function fingerprint(config: Config, action: Action, revision: number) {
 }
 
 export class BitwardenActions {
+  private readonly researchRevisionKey = randomBytes(32);
   private active = 0;
   private saving = false;
   private revision = 0;
@@ -102,6 +129,16 @@ export class BitwardenActions {
     this.lifetime.abort();
   }
 
+  private async readConfig() {
+    const contents = await readPrivate(path.join(this.directory, "actions.json"), 65_536).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return '{"actions":{}}';
+        throw error;
+      },
+    );
+    return parseConfig(contents);
+  }
+
   private async withConfig<T>(
     operation: (config: Config, signal: AbortSignal) => Promise<T>,
     ...signals: AbortSignal[]
@@ -118,14 +155,7 @@ export class BitwardenActions {
     }
     try {
       check(controller.signal);
-      const contents = await readPrivate(path.join(this.directory, "actions.json"), 65_536).catch(
-        (error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT") return '{"actions":{}}';
-          throw error;
-        },
-      );
-      const config = parseConfig(contents);
-      return await operation(config, controller.signal);
+      return await operation(await this.readConfig(), controller.signal);
     } catch {
       // Never serialize CLI stderr, HTTP errors or validation issues involving credentials.
       throw new Error(unavailable);
@@ -181,6 +211,81 @@ export class BitwardenActions {
     return new Map(rows.map(({ id, key }) => [id, key.slice(0, 256)]));
   }
 
+  private async secret(config: Config, id: string, signal: AbortSignal) {
+    const secret = secretSchema.parse(
+      await this.cli(config, ["secret", "get", id], signal, 128 * 1024),
+    );
+    if (secret.id !== id) throw new Error(unavailable);
+    return secret.value;
+  }
+
+  private withResearch<T>(
+    input: ResearchInput,
+    operation: (target: string, id: string, credential: string, signal: AbortSignal) => Promise<T>,
+    ...signals: AbortSignal[]
+  ) {
+    const revision = this.revision;
+    return this.withConfig(
+      async (config, signal) => {
+        input = researchInput.parse(input);
+        const id = config.firecrawlResearch?.secretId;
+        if (!id || (input.operation === "read" && !publicPageUrl(input.url)))
+          throw new Error(unavailable);
+        const credential = await this.secret(config, id, signal);
+        if (
+          !/^[\x21-\x7e]+$/.test(credential) ||
+          containsCredential(researchValue(input), credential)
+        )
+          throw new Error(unavailable);
+        // Verify again after loading the value. Neither the key nor an unkeyed digest of it is exposed.
+        if (
+          (await this.readConfig()).configRevision !== config.configRevision ||
+          this.saving ||
+          this.revision !== revision
+        )
+          throw new Error(unavailable);
+        check(signal);
+        const target = createHmac("sha256", this.researchRevisionKey)
+          .update(JSON.stringify([config.configRevision, revision, id, input, credential]))
+          .digest("hex");
+        return operation(target, id, credential, signal);
+      },
+      ...signals,
+    );
+  }
+
+  researchTarget(input: ResearchInput, signal: AbortSignal) {
+    return this.withResearch(input, async (revision, id) => ({ revision, secretId: id }), signal);
+  }
+
+  runResearch(
+    input: ResearchInput,
+    selection: Selection,
+    revision: string,
+    claim: () => boolean,
+    ...signals: AbortSignal[]
+  ) {
+    return this.withResearch(
+      input,
+      async (target, id, credential, signal) => {
+        if (target !== revision || id !== selection.secretId) throw new Error(unavailable);
+        const { endpoint, headers, body } = researchRequest(input, credential);
+        if (!claim()) throw new Error(unavailable);
+        const response = await this.fetchUrl(endpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+          redirect: "error",
+          signal,
+        });
+        const result = await summarizeResearch(response, input, credential);
+        check(signal);
+        return result;
+      },
+      ...signals,
+    );
+  }
+
   async saveToken(token: string, onSaved: () => void) {
     if (this.saving) throw new Error(unavailable);
     this.saving = true;
@@ -209,6 +314,11 @@ export class BitwardenActions {
         names.push(action);
         actionsById.set(id, names);
       }
+    }
+    const researchId = config.firecrawlResearch?.secretId;
+    if (researchId && metadata.has(researchId)) {
+      const names = actionsById.get(researchId) ?? [];
+      if (!names.includes(researchAction)) actionsById.set(researchId, [...names, researchAction]);
     }
     return [...metadata]
       .map(([id, name]) => ({ secretId: id, name, actions: actionsById.get(id) ?? [] }))
@@ -336,12 +446,9 @@ export class BitwardenActions {
           throw new Error(unavailable);
         let searchCredential: string | undefined;
         const init = await makeRequest(action, async (id) => {
-          const secret = secretSchema.parse(
-            await this.cli(config, ["secret", "get", id], signal, 128 * 1024),
-          );
-          if (secret.id !== id) throw new Error(unavailable);
-          if (action.auth.type === "firecrawl-search") searchCredential = secret.value;
-          return secret.value;
+          const value = await this.secret(config, id, signal);
+          if (action.auth.type === "firecrawl-search") searchCredential = value;
+          return value;
         });
         if (this.saving || this.revision !== revision) throw new Error(unavailable);
         check(signal);

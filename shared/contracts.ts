@@ -8,6 +8,26 @@ export const secretId = z
   .transform((value) => value.toLowerCase());
 export const actionName = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/);
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
+export const researchInput = z.discriminatedUnion("operation", [
+  z
+    .object({
+      operation: z.literal("search"),
+      query: z
+        .string()
+        .min(1)
+        .max(500)
+        .refine((value) => value === value.trim() && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("read"),
+      url: z.string().min(1).max(2048),
+    })
+    .strict(),
+]);
+export type ResearchInput = z.output<typeof researchInput>;
+
 const agentId = z.string().min(1).max(128);
 export const selection = z.object({ secretId, action: actionName }).strict();
 export type Selection = z.output<typeof selection>;
@@ -61,13 +81,20 @@ export const listApprovals = defineRpc({
   input: z.object({ agentId }).strict(),
   output: z.object({
     request: z
-      .object({ id: z.uuid(), action: actionName, revision, expiresAt: z.number() })
+      .object({
+        id: z.uuid(),
+        action: actionName,
+        revision,
+        expiresAt: z.number(),
+        research: z.object({ input: researchInput, secretId }).strict().optional(),
+      })
       .nullable()
       .optional(),
     approvals: z.array(
       selection.extend({
         expiresAt: z.number(),
         used: z.boolean().optional(),
+        research: z.literal(true).optional(),
         outcome: z
           .union([z.number().int(), z.literal("in-flight"), z.literal("no-result")])
           .optional(),
@@ -90,9 +117,14 @@ export const approve = defineRpc({
   input: selection.extend({ agentId, revision, requestId: z.uuid().optional() }).strict(),
   output: z.object({ expiresAt: z.number() }),
 });
+export const approveResearch = defineRpc({
+  name: "bitwarden.research.approve",
+  input: z.object({ agentId, revision, requestId: z.uuid() }).strict(),
+  output: z.object({ expiresAt: z.number() }),
+});
 export const revoke = defineRpc({
   name: "bitwarden.approvals.revoke",
-  input: selection.extend({ agentId }),
+  input: selection.extend({ agentId, research: z.literal(true).optional() }).strict(),
   output: z.object({ revoked: z.boolean() }),
 });
 

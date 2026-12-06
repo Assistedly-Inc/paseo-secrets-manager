@@ -20,8 +20,8 @@ const hitSchema = z.object({
   description: z.string().optional(),
 });
 
-async function readBounded(response: Response) {
-  if (!response.body) throw new Error("Missing search response");
+export async function readBounded(response: Response) {
+  if (!response.body) throw new Error("Missing Firecrawl response");
   const reader = response.body.getReader();
   const bytes = new Uint8Array(maxBytes);
   let offset = 0;
@@ -33,7 +33,8 @@ async function readBounded(response: Response) {
         complete = true;
         return JSON.parse(new TextDecoder().decode(bytes.subarray(0, offset))) as unknown;
       }
-      if (offset + chunk.value.byteLength > maxBytes) throw new Error("Search response too large");
+      if (offset + chunk.value.byteLength > maxBytes)
+        throw new Error("Firecrawl response too large");
       bytes.set(chunk.value, offset);
       offset += chunk.value.byteLength;
     }
@@ -64,18 +65,36 @@ function publicUrl(value: string) {
   return url.href;
 }
 
-export async function summarizeSearch(response: Response, credential: string) {
+export function containsCredential(value: string, credential: string) {
+  const base64 = Buffer.from(credential);
+  const blocked = [
+    credential,
+    encodeURIComponent(credential),
+    base64.toString("base64"),
+    base64.toString("base64url"),
+  ];
+  // Decode individual byte escapes too, so malformed escapes cannot hide adjacent bytes.
+  const decoded = value.replace(/%([a-f0-9]{2})/gi, (_, byte: string) =>
+    String.fromCharCode(Number.parseInt(byte, 16)),
+  );
+  return blocked.some((secret) => value.includes(secret) || decoded.includes(secret));
+}
+
+export async function summarizeSearch(
+  response: Response,
+  credential: string,
+  validateUrl?: (url: string) => string | undefined,
+) {
   if (!response.ok) {
     await response.body?.cancel();
     return { status: response.status };
   }
   const data = responseSchema.parse(await readBounded(response)).data;
-  const blocked = [credential, encodeURIComponent(credential)];
   const results = data.web.flatMap((entry) => {
     const hit = hitSchema.safeParse(entry);
     if (!hit.success) return [];
     const url = publicUrl(hit.data.url);
-    if (!url) return [];
+    if (!url || (validateUrl && !validateUrl(hit.data.url.split("#", 1)[0]))) return [];
     const title = cleanText(hit.data.title, 180);
     const description = cleanText(hit.data.description, 400);
     if (
@@ -86,7 +105,7 @@ export async function summarizeSearch(response: Response, credential: string) {
         url,
         title,
         description,
-      ].some((field) => blocked.some((value) => field.includes(value)))
+      ].some((field) => containsCredential(field, credential))
     )
       return [];
     return [{ url, title, description }];

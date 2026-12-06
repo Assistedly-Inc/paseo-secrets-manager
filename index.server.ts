@@ -2,6 +2,7 @@ import { defineAgentTool, type PluginServerContribution } from "@getpaseo/plugin
 import { z } from "zod";
 import {
   approve,
+  approveResearch,
   beginMachineToken,
   catalog,
   connectionStatus,
@@ -57,8 +58,14 @@ const contribute: PluginServerContribution = (server) => {
       ? approvals.approveRequest(agentId, requestId, selection, target)
       : approvals.add(agentId, selection, target);
   });
-  server.handle(revoke, ({ agentId, ...selection }) => ({
-    revoked: approvals.revoke(agentId, selection),
+  server.handle(approveResearch, async ({ agentId, requestId, revision }, { paseo }) => {
+    const agent = paseo.agents.ref(agentId);
+    await agent.refresh();
+    if (!agent.cwd || agent.archivedAt) throw new Error(unavailable);
+    return approvals.approveResearch(agentId, requestId, revision);
+  });
+  server.handle(revoke, ({ agentId, research, ...selection }) => ({
+    revoked: approvals.revoke(agentId, selection, research),
   }));
   server.addHook("agent.archive.after", async ({ agent }) => {
     approvals.revokeAgent(agent.id);

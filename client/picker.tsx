@@ -5,7 +5,15 @@ import { useCallback, useEffect, useState } from "react";
 import { ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { Button, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
-import { approve, catalog, denyRequest, listApprovals, revoke } from "../shared/contracts.js";
+import {
+  approve,
+  approveResearch,
+  catalog,
+  denyRequest,
+  listApprovals,
+  revoke,
+  type ResearchInput,
+} from "../shared/contracts.js";
 
 import { actionDescription, actionTitle } from "./action-copy.js";
 import { approvableActions, unconfiguredSecretMatches } from "./secret-refs.js";
@@ -68,6 +76,7 @@ export function BitwardenPicker(props: PluginButtonContentProps) {
 function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { agentId: string }) {
   const load = useRpc(catalog);
   const list = useRpc(listApprovals);
+  const grantResearch = useRpc(approveResearch);
   const grant = useRpc(approve);
   const remove = useRpc(revoke);
   const dismiss = useRpc(denyRequest);
@@ -131,15 +140,23 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
   const green = theme.colors.statusSuccess;
   const approved = approvals.filter(({ expiresAt }) => expiresAt > now);
   const requested = pending && pending.expiresAt > now ? pending : null;
-  const available = result ? approvableActions(result, approved, query) : [];
+  const available = result
+    ? approvableActions(
+        result,
+        approved.filter((item) => !item.research),
+        query,
+      )
+    : [];
   // A pending request stays visible while searching, without duplicating its row.
   const target =
-    requested &&
-    result &&
-    result.entries.find(
-      ({ action, revision }) => action === requested.action && revision === requested.revision,
-    );
-  const matches = available.filter((entry) => entry.action !== requested?.action);
+    requested && !requested.research
+      ? result?.entries.find(
+          ({ action, revision }) => action === requested.action && revision === requested.revision,
+        )
+      : undefined;
+  const matches = available.filter(
+    (entry) => requested?.research || entry.action !== requested?.action,
+  );
 
   function approveOnce(
     { secretId, action, revision }: Catalog["entries"][number],
@@ -186,6 +203,14 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
         />
       )}
       <ActionLists
+        onApproveResearch={() =>
+          requested?.research &&
+          perform(async () => {
+            await grantResearch({ agentId, requestId: requested.id, revision: requested.revision });
+            updateApprovals(await list({ agentId }));
+            setMessage("Approved one Firecrawl request.");
+          })
+        }
         requested={requested}
         target={target}
         approved={approved}
@@ -214,9 +239,9 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
             updateApprovals(await list({ agentId }));
           })
         }
-        onRevoke={(secretId, action) =>
+        onRevoke={(secretId, action, research) =>
           perform(async () => {
-            await remove({ agentId, secretId, action });
+            await remove({ agentId, secretId, action, research });
             updateApprovals(await list({ agentId }));
           })
         }
@@ -276,12 +301,12 @@ function ActionRow({
             {entry.method} {entry.url}
           </Text>
           {entry.binding && <Text style={foreground}>Worker binding: {entry.binding}</Text>}
-          {entry.query && (
-            <Text selectable style={foreground}>
-              Configured search: {entry.query}
-            </Text>
-          )}
         </View>
+      )}
+      {entry.query && (
+        <Text selectable style={foreground}>
+          Configured search: {entry.query}
+        </Text>
       )}
       <ApprovalButton color={green} title="Approve once" disabled={disabled} onPress={onApprove} />
     </View>
@@ -327,6 +352,7 @@ function RequestedAction({
   busy,
   refreshing,
   onApprove,
+  onApproveResearch,
   onDismiss,
 }: {
   requested: NonNullable<z.output<typeof listApprovals.output>["request"]>;
@@ -337,25 +363,69 @@ function RequestedAction({
   busy: boolean;
   refreshing: boolean;
   onApprove(entry: Catalog["entries"][number], requestId?: string): void;
+  onApproveResearch(): void;
   onDismiss(): void;
 }) {
   return (
     <View style={{ gap: 4 }}>
-      {target ? (
-        <ActionRow
-          entry={target}
-          requested
+      {requested.research && (
+        <ResearchRow
+          input={requested.research.input}
           foreground={foreground}
           muted={muted}
           green={green}
-          disabled={busy || refreshing}
-          onApprove={() => onApprove(target, requested.id)}
-          key={requested.id}
+          disabled={busy}
+          onApprove={onApproveResearch}
         />
-      ) : (
-        <Text style={muted}>Requested: {requested.action} · Not available for approval</Text>
       )}
+      {!requested.research &&
+        (target ? (
+          <ActionRow
+            entry={target}
+            requested
+            foreground={foreground}
+            muted={muted}
+            green={green}
+            disabled={busy || refreshing}
+            onApprove={() => onApprove(target, requested.id)}
+            key={requested.id}
+          />
+        ) : (
+          <Text style={muted}>Requested: {requested.action} · Not available for approval</Text>
+        ))}
       <Button title="Deny" disabled={busy} onPress={onDismiss} />
+    </View>
+  );
+}
+
+function ResearchRow({
+  input,
+  foreground,
+  muted,
+  green,
+  disabled,
+  onApprove,
+}: {
+  input: ResearchInput;
+  foreground: TextColor;
+  muted: TextColor;
+  green: string;
+  disabled: boolean;
+  onApprove(): void;
+}) {
+  const isSearch = input.operation === "search";
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={{ color: green, fontWeight: "600" }}>
+        {isSearch ? "Requested: Search web" : "Requested: Read public page"}
+      </Text>
+      <Text style={muted}>
+        {isSearch ? "Search query" : "Page URL"} sent to Firecrawl. May use credits.
+      </Text>
+      <Text selectable style={foreground}>
+        {isSearch ? input.query : input.url}
+      </Text>
+      <ApprovalButton color={green} title="Approve once" disabled={disabled} onPress={onApprove} />
     </View>
   );
 }
@@ -373,18 +443,19 @@ function ApprovedList({
   theme: PluginButtonContentProps["theme"];
   foreground: TextColor;
   busy: boolean;
-  onRevoke(secretId: string, action: string): void;
+  onRevoke(secretId: string, action: string, research?: true): void;
 }) {
   return (
     <View style={{ gap: 8 }}>
       <Text accessibilityRole="header" style={foreground}>
         Approved
       </Text>
-      {approved.map(({ secretId, action, expiresAt, used, outcome }) => {
+      {approved.map(({ secretId, action, expiresAt, used, outcome, research }) => {
         const entry = entries.find((item) => item.action === action && item.secretId === secretId);
-        const title = entry ? actionTitle(entry) : action;
+        let title = entry ? actionTitle(entry) : action;
+        if (research) title = "Firecrawl research";
         return (
-          <View key={`${secretId}:${action}`} style={{ gap: 4 }}>
+          <View key={`${secretId}:${action}:${Boolean(research)}`} style={{ gap: 4 }}>
             <Text selectable style={foreground}>
               {title} · {approvalStatus({ used, outcome, expiresAt })}
             </Text>
@@ -392,7 +463,7 @@ function ApprovedList({
               color={theme.colors.statusDanger}
               title={`Revoke ${title}`}
               disabled={busy}
-              onPress={() => onRevoke(secretId, action)}
+              onPress={() => onRevoke(secretId, action, research)}
             />
           </View>
         );
@@ -418,6 +489,7 @@ function ActionLists({
   busy,
   refreshing,
   onApprove,
+  onApproveResearch,
   onDismiss,
   onRevoke,
 }: {
@@ -438,8 +510,9 @@ function ActionLists({
   busy: boolean;
   refreshing: boolean;
   onApprove(entry: Catalog["entries"][number], requestId?: string): void;
+  onApproveResearch(): void;
   onDismiss(): void;
-  onRevoke(secretId: string, action: string): void;
+  onRevoke(secretId: string, action: string, research?: true): void;
 }) {
   if (!requested && approved.length === 0 && !connected) return null;
   return (
@@ -458,6 +531,7 @@ function ActionLists({
           busy={busy}
           refreshing={refreshing}
           onApprove={onApprove}
+          onApproveResearch={onApproveResearch}
           onDismiss={onDismiss}
         />
       )}

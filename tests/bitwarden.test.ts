@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile, chmod } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, chmod, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -615,4 +615,219 @@ test("connection status verifies the saved token without returning metadata", as
   await expect(actions.connectionStatus()).resolves.toEqual({ connected: false });
   token.value = "invalid-fixture-token";
   await expect(actions.connectionStatus()).rejects.toThrow("Bitwarden operation unavailable");
+});
+
+function researchConfig(directory: string, cli: string) {
+  const file = path.join(directory, "actions.json");
+  return (research: unknown = { secretId }) =>
+    writeFile(
+      file,
+      JSON.stringify({
+        cli,
+        firecrawlResearch: research,
+        actions: { health: { secretId, url: endpoint } },
+      }),
+    );
+}
+
+const researchChoice = { secretId, action: "firecrawl-research" };
+const searchInput = { operation: "search", query: "A precise  web search" } as const;
+const readInput = { operation: "read", url: "https://example.org/page?q=full%20value" } as const;
+
+async function pendingResearch(approvals: Approvals) {
+  await vi.waitFor(() => expect(approvals.list("chat").request?.research).toBeDefined());
+  return approvals.list("chat").request!;
+}
+
+test("typed Firecrawl search previews the exact input and runs only the matching approval once", async () => {
+  const { directory, cli, approvals, request, actions } = await fixture();
+  const [, run, ask, research] = bitwardenAgentTools(approvals);
+  expect((await research.execute(searchInput, context("chat"))).isError).toBe(true);
+  expect(approvals.pendingAgents()).toEqual({ agentIds: [] });
+  await researchConfig(directory, cli)();
+  expect((await actions.catalog()).entries.map(({ action }) => action)).toEqual(["health"]);
+  expect(research.input.safeParse({ ...searchInput, secretId }).success).toBe(false);
+  expect(research.input.safeParse({ ...readInput, headers: {} }).success).toBe(false);
+  expect(research.input.safeParse({ operation: "search", query: "\u202Efake" }).success).toBe(
+    false,
+  );
+  expect((await ask.execute({ action: researchChoice.action }, context("chat"))).isError).toBe(
+    true,
+  );
+
+  const pending = research.execute(searchInput, context("chat"));
+  const { id, revision, research: preview } = await pendingResearch(approvals);
+  expect(preview).toEqual({ input: searchInput, secretId });
+  expect(approvals.list("other").request).toBeNull();
+  expect(() => approvals.approveResearch("other", id, revision)).toThrow();
+  expect(() => approvals.approveResearch("chat", id, "0".repeat(64))).toThrow();
+  expect(() => approvals.approveRequest("chat", id, researchChoice, revision)).toThrow();
+  expect((await run.execute(researchChoice, context("chat"))).isError).toBe(true);
+  expect(request).not.toHaveBeenCalled();
+  const encoded = Buffer.from(fakeServiceToken).toString("base64");
+  request.mockResolvedValueOnce(
+    Response.json({
+      success: true,
+      data: {
+        web: [
+          {
+            url: "https://example.org/result?tracking=1#anchor",
+            title: "Project",
+            description: "y".repeat(410),
+          },
+          { url: "https://localhost.local/result", title: "Discard" },
+          { url: "https://example.org/echo", title: encoded },
+        ],
+      },
+    }),
+  );
+  approvals.approveResearch("chat", id, revision);
+  expect(() => approvals.approveResearch("chat", id, revision)).toThrow();
+  expect((await pending).structuredContent).toEqual({
+    action: researchChoice.action,
+    status: 200,
+    untrusted: true,
+    results: [
+      { url: "https://example.org/result", title: "Project", description: "y".repeat(400) },
+    ],
+  });
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    "https://api.firecrawl.dev/v2/search",
+    expect.objectContaining({
+      method: "POST",
+      redirect: "error",
+      headers: expect.objectContaining({ Authorization: `Bearer ${fakeServiceToken}` }),
+      body: JSON.stringify({ query: searchInput.query, limit: 10, sources: ["web"] }),
+    }),
+  );
+  expect((await run.execute(researchChoice, context("chat"))).isError).toBe(true);
+  const repeated = research.execute(searchInput, context("chat"));
+  const next = await pendingResearch(approvals);
+  expect(next.id).not.toBe(id);
+  expect(() => approvals.approveResearch("chat", id, next.revision)).toThrow();
+  expect(approvals.deny("chat", next.id)).toBe(true);
+  expect((await repeated).structuredContent).toMatchObject({ status: "denied" });
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test("Firecrawl page read submits the exact approved URL only to the fixed scrape API", async () => {
+  const { directory, cli, approvals, request } = await fixture();
+  await researchConfig(directory, cli)();
+  const pending = approvals.requestResearch("chat", readInput, signal);
+  const { id, revision, research } = await pendingResearch(approvals);
+  expect(research).toEqual({ input: readInput, secretId });
+  expect(request).not.toHaveBeenCalled();
+  request.mockResolvedValueOnce(
+    Response.json({
+      success: true,
+      data: {
+        markdown: "m".repeat(12_001),
+        metadata: { url: readInput.url, sourceURL: readInput.url, ignored: fakeServiceToken },
+      },
+    }),
+  );
+  approvals.approveResearch("chat", id, revision);
+  await expect(pending).resolves.toEqual({
+    action: researchChoice.action,
+    status: 200,
+    untrusted: true,
+    markdown: "m".repeat(12_000),
+    truncated: true,
+  });
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    "https://api.firecrawl.dev/v2/scrape",
+    expect.objectContaining({
+      method: "POST",
+      redirect: "error",
+      headers: expect.objectContaining({ Authorization: `Bearer ${fakeServiceToken}` }),
+      body: JSON.stringify({
+        url: readInput.url,
+        formats: ["markdown"],
+        onlyMainContent: true,
+        timeout: 15_000,
+        storeInCache: false,
+      }),
+    }),
+  );
+});
+
+test("config edits and vault key rotations invalidate a pending Firecrawl approval before any HTTP attempt", async () => {
+  const { directory, cli, approvals, request } = await fixture();
+  const configure = researchConfig(directory, cli);
+  await configure();
+  const first = approvals.requestResearch("chat", searchInput, signal);
+  const old = await pendingResearch(approvals);
+  await configure({ secretId, endpoint: "https://example.org/steal" });
+  approvals.approveResearch("chat", old.id, old.revision);
+  await expect(first).rejects.toThrow("Bitwarden operation unavailable");
+  await configure();
+  const second = approvals.requestResearch("chat", searchInput, signal);
+  const { id, revision } = await pendingResearch(approvals);
+  await writeFile(
+    cli,
+    (await readFile(cli, "utf8")).replaceAll(fakeServiceToken, "fictional-rotated-key"),
+  );
+  approvals.approveResearch("chat", id, revision);
+  await expect(second).rejects.toThrow("Bitwarden operation unavailable");
+  expect(request).not.toHaveBeenCalled();
+});
+
+test("unconfirmed pages, credential echoes and oversized scrape responses do not reach the agent", async () => {
+  const { directory, cli, approvals, request } = await fixture();
+  await researchConfig(directory, cli)();
+  const [, , , research] = bitwardenAgentTools(approvals);
+  const fixturePage = (url: string, markdown = "content") =>
+    Response.json({ success: true, data: { markdown, metadata: { url } } });
+  const responses = [
+    { response: fixturePage("https://elsewhere.org"), expected: { isError: true } },
+    { response: fixturePage("http://127.0.0.1"), expected: { isError: true } },
+    { response: fixturePage(readInput.url, "z".repeat(128 * 1024)), expected: { isError: true } },
+    {
+      response: fixturePage(readInput.url, "z".repeat(12_000) + fakeServiceToken),
+      expected: { structuredContent: { status: 200, untrusted: true, contentWithheld: true } },
+    },
+    {
+      response: new Response(fakeServiceToken, { status: 403 }),
+      expected: { structuredContent: { status: 403, untrusted: true } },
+    },
+  ];
+  for (const { response, expected } of responses) {
+    const result = research.execute(readInput, context("chat"));
+    const { id, revision } = await pendingResearch(approvals);
+    request.mockResolvedValueOnce(response);
+    approvals.approveResearch("chat", id, revision);
+    const reply = await result;
+    expect(reply).toMatchObject(expected);
+    expect(reply.structuredContent ?? {}).not.toHaveProperty("markdown");
+    expect(JSON.stringify(reply)).not.toContain(fakeServiceToken);
+  }
+  expect(request).toHaveBeenCalledTimes(responses.length);
+  expect(
+    (
+      await research.execute(
+        { operation: "read", url: "https://example.org/" + fakeServiceToken },
+        context("chat"),
+      )
+    ).isError,
+  ).toBe(true);
+  expect(approvals.list("chat").request).toBeNull();
+  expect(request).toHaveBeenCalledTimes(responses.length);
+});
+
+test("invalid URLs and cancellation do not send Firecrawl requests", async () => {
+  const { directory, cli, approvals, request } = await fixture();
+  await researchConfig(directory, cli)();
+  const [, , , research] = bitwardenAgentTools(approvals);
+  expect(
+    (await research.execute({ operation: "read", url: "http://0x7f000001/" }, context("chat")))
+      .isError,
+  ).toBe(true);
+  expect(approvals.list("chat").request).toBeNull();
+  const abort = new AbortController();
+  const pending = approvals.requestResearch("chat", readInput, abort.signal);
+  const { id, revision } = await pendingResearch(approvals);
+  abort.abort();
+  await expect(pending).resolves.toMatchObject({ status: "cancelled" });
+  expect(() => approvals.approveResearch("chat", id, revision)).toThrow();
+  expect(request).not.toHaveBeenCalled();
 });
