@@ -33,7 +33,7 @@ Without an `auth` field, the action uses its `secretId` as a Bearer token. For a
 
 Actions return only HTTP status, never response bodies. Changing the request, destination, or credentials requires fresh approval.
 
-Invalid or unsupported entries in `actions.json` are disabled individually. The picker reports how many were ignored; other supported actions and token setup still work. Invalid connection settings or an unsafe configuration file still prevent connecting.
+Invalid or unsupported entries in `actions.json` are disabled individually. Other supported actions and token setup still work. Invalid connection settings or an unsafe configuration file still prevent connecting.
 
 ## Testing the request flow
 
@@ -41,9 +41,9 @@ In a new interactive chat, ask the agent to request approval for the name of an 
 
 ## Using the picker
 
-Requires Paseo 0.19.1 or newer. Open **Bitwarden** in an existing chat's composer. Connect there with your machine access token if the host doesn't already have one saved. Search by name, then click **Insert … ID** to insert only the UUID at the cursor. You can also type `@` and a name fragment at the end of the draft (for example, `@firecrawl`) and select a Bitwarden suggestion. Suggestions are separate from Paseo's built-in file picker. Inserting an ID never sends the draft or grants access.
+Requires Paseo 0.19.1 or newer. Open **Bitwarden** in an existing chat's composer. Connect there with your machine access token if the host doesn't already have one saved. Search by secret name to filter the green **Approvable actions** list. Actions already approved for the chat stay visible under **Approved**. To insert a secret ID instead, type `@` and a name fragment at the end of the draft (for example, `@firecrawl`) and select a Bitwarden suggestion. Suggestions are separate from Paseo's built-in file picker. Inserting an ID never sends the draft or grants access.
 
-For credential use, configure an HTTPS action and approve it separately in the chat. From this directory, install with `paseo plugin install "$PWD"`. In an interactive agent session that has the Bitwarden tools, select **Bitwarden** in the composer, and load the catalog. Refresh reports the accessible secret count and the number of approvable actions. If no action is approvable, the picker lists accessible secret names for reference. Only credentials mapped to an eligible configured action can be approved. It shows the HTTPS destination, method, authentication type, and credential IDs before approval. If the agent does not have `bitwarden_list_approved`, open a new interactive session so Paseo can attach the tools. Approve in the composer for that exact chat; approvals from another chat or text sent in chat cannot grant access.
+For credential use, configure an HTTPS action and approve it separately in the chat. From this directory, install with `paseo plugin install "$PWD"`. In an interactive agent session that has the Bitwarden tools, select **Bitwarden** in the composer, and load the catalog. The search instructions report the accessible secret count. Only credentials mapped to an eligible configured action can be approved. Review the HTTPS destination, method, authentication type, and any action-specific details before approving. If the agent does not have `bitwarden_list_approved`, open a new interactive session so Paseo can attach the tools. Approve in the composer for that exact chat; approvals from another chat or text sent in chat cannot grant access.
 
 `bitwarden_request_approval` queues an approval request by configured action name. It does not approve or run anything. `bitwarden_list_approved` lists IDs, action names, and expiries for the current chat. `bitwarden_run_action` takes `{ secretId, action }` and fetches the value only when a current approval matches the configured action. It authenticates only to the fixed HTTPS endpoint, refuses redirects, and returns only HTTP status. It cannot inject values into arbitrary commands. The MVP uses native Paseo tools only; the prototype's unauthenticated loopback MCP endpoint is disabled because it could not enforce chat identity.
 

@@ -1,19 +1,19 @@
 // Native controls and the bounded picker rows use inline styles and handlers.
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
-import { useComposers, useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
+import { useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { Button, Text, View } from "react-native";
+import { Button, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { approve, catalog, dismissRequest, listApprovals, revoke } from "../shared/contracts.js";
 
-import { matchingSecrets } from "./secret-refs.js";
+import { approvableActions } from "./secret-refs.js";
 import { MachineTokenForm } from "./token-form.js";
 
 type Catalog = z.output<typeof catalog.output>;
 type Approved = z.output<typeof listApprovals.output>["approvals"];
 
-function actionImpact({ auth, method }: Catalog["entries"][number]) {
+function actionImpact({ auth, method }: Pick<Catalog["entries"][number], "auth" | "method">) {
   if (auth === "firecrawl-search") return "Uses Firecrawl credits";
   if (method === "POST" || method === "PUT") return "May change live data";
   return "Read";
@@ -30,14 +30,47 @@ function approvalStatus({
   return "No confirmed result. Check the service before retrying.";
 }
 
+function ApprovalButton({
+  title,
+  color,
+  disabled,
+  onPress,
+}: {
+  title: string;
+  color: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: 44,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderColor: color,
+        borderWidth: 1,
+        borderRadius: 8,
+        opacity: Math.min(disabled ? 0.5 : 1, pressed ? 0.75 : 1),
+      })}
+    >
+      <Text style={{ color, textAlign: "center", fontWeight: "600" }}>{title}</Text>
+    </Pressable>
+  );
+}
+
 export function BitwardenPicker(props: PluginButtonContentProps) {
   return props.context === "agent" ? (
     <Picker key={`${props.host.id}:${props.agentId}`} {...props} />
   ) : null;
 }
 
-function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { agentId: string }) {
-  const [composer] = useComposers({ agentId });
+function Picker({ agentId, theme, layout }: PluginButtonContentProps & { agentId: string }) {
   const load = useRpc(catalog);
   const list = useRpc(listApprovals);
   const grant = useRpc(approve);
@@ -98,183 +131,86 @@ function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { 
     void refreshSecrets();
   }, [refreshSecrets]);
 
-  function insert(secretId: string) {
-    if (!composer || busy || refreshing) return;
-    composer.insertText(` ${secretId} `);
-    close();
-    void composer.focus().catch(() => undefined);
-  }
   const foreground = { color: theme.colors.foreground };
-  const enabled = approvals.filter(({ expiresAt }) => expiresAt > now);
-  const filter = query.trim().toLowerCase();
+  const muted = { color: theme.colors.foregroundMuted };
+  const green = theme.colors.statusSuccess;
+  const approved = approvals.filter(({ expiresAt }) => expiresAt > now);
   const requested = pending && pending.expiresAt > now ? pending : null;
+  const available = result ? approvableActions(result, approved, query) : [];
+  // A pending request stays visible while searching, without duplicating its row.
   const target =
     requested &&
-    result?.entries.find(
-      (entry) => entry.action === requested.action && entry.revision === requested.revision,
+    result &&
+    approvableActions(result, approved, "").find(
+      ({ action, revision }) => action === requested.action && revision === requested.revision,
     );
-  const matches =
-    result?.entries.filter(({ name, credentialIds, action }) =>
-      `${name} ${credentialIds.join(" ")} ${action}`.toLowerCase().includes(filter),
-    ) ?? [];
+  const matches = available.filter((entry) => entry !== target);
+
+  function approveOnce({ secretId, action, revision }: Catalog["entries"][number]) {
+    perform(async () => {
+      await grant({ agentId, secretId, action, revision });
+      updateApprovals(await list({ agentId }));
+      setMessage("Approved for one request. Tell the agent to continue.");
+    });
+  }
+
   return (
     <View style={{ gap: 10, width: layout.compact ? undefined : 360, maxWidth: "100%" }}>
-      <Text style={foreground}>
-        Search for a secret and insert its ID into this draft. An ID does not grant access.
-      </Text>
-      {requested && (
-        <View style={{ gap: 4 }}>
-          <Text accessibilityLiveRegion="polite" style={foreground}>
-            Requested: {requested.action}
+      {result?.connected ? (
+        <>
+          <Text style={muted}>
+            Search your {result.accessible} secrets by name. Filter to find more.
           </Text>
-          {target ? (
-            <>
-              <Text selectable style={foreground}>
-                {target.method} {target.url}
-              </Text>
-              <Text style={foreground}>
-                {actionImpact(target)}
-                {target.binding ? " · Binding: " + target.binding : ""}
-              </Text>
-              {target.query && (
-                <Text selectable style={foreground}>
-                  Search query: {target.query}
-                </Text>
-              )}
-              <Button
-                title="Approve once"
-                disabled={busy || refreshing}
-                onPress={() =>
-                  perform(async () => {
-                    await grant({
-                      agentId,
-                      secretId: target.secretId,
-                      action: target.action,
-                      revision: target.revision,
-                    });
-                    updateApprovals(await list({ agentId }));
-                    setMessage("Approved for one request. Tell the agent to continue.");
-                  })
-                }
-              />
-            </>
-          ) : (
-            <Text style={foreground}>
-              Refresh to check availability. Changed actions need a new request.
-            </Text>
-          )}
-          <Button
-            title="Dismiss request"
-            disabled={busy}
-            onPress={() =>
-              perform(async () => {
-                await dismiss({ agentId, action: requested.action, revision: requested.revision });
-                updateApprovals(await list({ agentId }));
-              })
-            }
+          <TextInput
+            accessibilityLabel="Search secrets by name"
+            placeholder="Search by name"
+            placeholderTextColor={theme.colors.foregroundMuted}
+            value={query}
+            onChangeText={setQuery}
+            style={[
+              foreground,
+              { padding: 8, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8 },
+            ]}
           />
-        </View>
+        </>
+      ) : (
+        <Connection
+          theme={theme}
+          refreshing={refreshing}
+          loadError={loadError}
+          onRetry={refreshSecrets}
+          onConnected={() => void refreshSecrets()}
+        />
       )}
-      {enabled.map(({ secretId, action, expiresAt, used, outcome }) => (
-        <View key={`${secretId}:${action}`} style={{ gap: 4 }}>
-          <Text selectable style={foreground}>
-            {action} · {approvalStatus({ used, outcome, expiresAt })}
-          </Text>
-          <Button
-            title={`Revoke ${action}`}
-            disabled={busy}
-            onPress={() =>
-              perform(async () => {
-                await remove({ agentId, secretId, action });
-                updateApprovals(await list({ agentId }));
-              })
-            }
-          />
-        </View>
-      ))}
-      <SecretSearch
+      <ActionLists
+        requested={requested}
+        target={target}
+        approved={approved}
+        matches={matches}
+        empty={available.length === 0}
+        connected={Boolean(result?.connected)}
+        searching={Boolean(query.trim())}
         theme={theme}
-        result={result}
-        query={query}
-        onQuery={setQuery}
-        onInsert={insert}
-        onRefresh={refreshSecrets}
-        onConnected={(secrets) => {
-          setResult({
-            connected: true,
-            accessible: secrets.length,
-            configured: 0,
-            secrets,
-            entries: [],
-          });
-          void refreshSecrets();
-        }}
+        foreground={foreground}
+        muted={muted}
+        green={green}
+        busy={busy}
         refreshing={refreshing}
-        loadError={loadError}
-        disabled={busy || !composer}
+        onApprove={approveOnce}
+        onDismiss={() =>
+          requested &&
+          perform(async () => {
+            await dismiss({ agentId, action: requested.action, revision: requested.revision });
+            updateApprovals(await list({ agentId }));
+          })
+        }
+        onRevoke={(secretId, action) =>
+          perform(async () => {
+            await remove({ agentId, secretId, action });
+            updateApprovals(await list({ agentId }));
+          })
+        }
       />
-      {matches.length > 25 && (
-        <Text style={foreground}>Showing the first 25 matches. Filter to find more.</Text>
-      )}
-      {matches
-        .slice(0, 25)
-        .map(
-          ({
-            secretId,
-            action,
-            name,
-            url,
-            revision,
-            method,
-            auth,
-            binding,
-            query: searchQuery,
-            credentialIds,
-          }) => (
-            <View key={`${secretId}:${action}`} style={{ gap: 4 }}>
-              <Text selectable style={foreground}>
-                {name} · {secretId}
-              </Text>
-              <Text style={foreground}>
-                {action} · {auth} · {method} {url}
-              </Text>
-              {credentialIds.length > 1 && (
-                <Text selectable style={foreground}>
-                  {auth === "basic" ? "Basic username ID" : "Cloudflare API token ID"}:{" "}
-                  {credentialIds[1]}
-                </Text>
-              )}
-              {binding && (
-                <Text selectable style={foreground}>
-                  Worker binding: {binding}
-                </Text>
-              )}
-              {searchQuery && <Text style={foreground}>Search query: {searchQuery}</Text>}
-              {(method === "POST" || method === "PUT") && (
-                <Text style={foreground}>
-                  {auth === "firecrawl-search"
-                    ? "One search per approval. This may consume Firecrawl credits."
-                    : "One request per approval. This may change data at the destination."}
-                </Text>
-              )}
-              <Button
-                title={`Approve ${action} once`}
-                disabled={
-                  busy ||
-                  refreshing ||
-                  enabled.some((entry) => entry.secretId === secretId && entry.action === action)
-                }
-                onPress={() =>
-                  perform(async () => {
-                    await grant({ agentId, secretId, action, revision });
-                    updateApprovals(await list({ agentId }));
-                    setMessage("Approved for one request. Tell the agent to continue.");
-                  })
-                }
-              />
-            </View>
-          ),
-        )}
       {message ? (
         <Text accessibilityLiveRegion="polite" style={foreground}>
           {message}
@@ -284,114 +220,242 @@ function Picker({ agentId, theme, layout, close }: PluginButtonContentProps & { 
   );
 }
 
-function SecretSearch({
-  theme,
-  result,
-  query,
-  onQuery,
-  onInsert,
-  onRefresh,
-  onConnected,
-  refreshing,
-  loadError,
+interface TextColor {
+  color: string;
+}
+
+function ActionRow({
+  entry,
+  requested,
+  foreground,
+  muted,
+  green,
   disabled,
+  onApprove,
 }: {
-  theme: PluginButtonContentProps["theme"];
-  result: Catalog | null;
-  query: string;
-  onQuery(query: string): void;
-  onInsert(id: string): void;
-  onRefresh(): void;
-  onConnected(secrets: Catalog["secrets"]): void;
-  refreshing: boolean;
-  loadError: boolean;
+  entry: Catalog["entries"][number];
+  requested?: boolean;
+  foreground: TextColor;
+  muted: TextColor;
+  green: string;
   disabled: boolean;
+  onApprove(): void;
 }) {
-  const foreground = { color: theme.colors.foreground };
-  if (!result && refreshing) {
-    return <Text style={foreground}>Loading Bitwarden…</Text>;
-  }
-  if (!result?.connected) {
-    return (
-      <View style={{ gap: 8 }}>
-        {result?.invalidActions ? (
-          <InvalidActions count={result.invalidActions} foreground={foreground} />
-        ) : null}
-        {loadError ? (
-          <>
-            <Text style={foreground}>Could not read your Bitwarden connection.</Text>
-            <Button title="Retry saved token" onPress={onRefresh} />
-          </>
-        ) : null}
-        <MachineTokenForm theme={theme} onConnected={onConnected} />
-      </View>
-    );
-  }
-  const matches = matchingSecrets(result.secrets, query);
   return (
-    <View style={{ gap: 8 }}>
-      <Button
-        title={refreshing ? "Refreshing secrets…" : "Refresh secrets"}
-        disabled={refreshing || disabled}
-        onPress={onRefresh}
-      />
-      <Text accessibilityLiveRegion="polite" style={foreground}>
-        Connected · {result.accessible} accessible · {result.entries.length} approvable actions
+    <View style={{ gap: 4 }}>
+      <Text style={{ color: green, fontWeight: "600" }}>
+        {requested ? "Requested: " : ""}
+        {entry.action}
       </Text>
-      <TextInput
-        accessibilityLabel="Search Bitwarden secrets"
-        placeholder="Search by secret name or ID"
-        placeholderTextColor={theme.colors.foregroundMuted}
-        value={query}
-        onChangeText={onQuery}
-        style={[foreground, { padding: 8, borderWidth: 1, borderColor: theme.colors.border }]}
-      />
-      {matches.length ? (
-        <ScrollView style={{ maxHeight: 185 }} keyboardShouldPersistTaps="handled">
-          {matches.slice(0, 25).map(({ secretId, name }) => (
-            <Button
-              key={secretId}
-              title={`Insert ${name || "unnamed secret"} ID · …${secretId.slice(-8)}`}
-              disabled={refreshing || disabled}
-              onPress={() => onInsert(secretId)}
-            />
-          ))}
-        </ScrollView>
-      ) : (
-        <Text style={foreground}>No matching secrets.</Text>
+      <Text style={muted}>
+        {entry.name} · {entry.auth}
+      </Text>
+      <Text selectable style={foreground}>
+        {entry.method} {entry.url}
+      </Text>
+      <Text style={muted}>
+        {actionImpact(entry)}
+        {entry.binding ? " · Binding: " + entry.binding : ""}
+      </Text>
+      {entry.query && (
+        <Text selectable style={foreground}>
+          Search query: {entry.query}
+        </Text>
       )}
-      {matches.length > 25 ? (
-        <Text style={foreground}>Showing the first 25 matches. Filter to find more.</Text>
-      ) : null}
-      {result.invalidActions ? (
-        <InvalidActions count={result.invalidActions} foreground={foreground} />
-      ) : null}
-      <ActionAvailability result={result} foreground={foreground} />
+      <ApprovalButton color={green} title="Approve once" disabled={disabled} onPress={onApprove} />
     </View>
   );
 }
 
-function InvalidActions({ count, foreground }: { count: number; foreground: { color: string } }) {
+function Connection({
+  theme,
+  refreshing,
+  loadError,
+  onRetry,
+  onConnected,
+}: {
+  theme: PluginButtonContentProps["theme"];
+  refreshing: boolean;
+  loadError: boolean;
+  onRetry(): void;
+  onConnected(): void;
+}) {
+  const foreground = { color: theme.colors.foreground };
+  if (refreshing) return <Text style={foreground}>Loading Bitwarden…</Text>;
   return (
-    <Text style={foreground}>
-      Ignored {count} unsupported or invalid action {count === 1 ? "entry" : "entries"} in
-      actions.json.
-    </Text>
+    <View style={{ gap: 8 }}>
+      {loadError && (
+        <>
+          <Text style={foreground}>Could not read your Bitwarden connection.</Text>
+          <Button title="Retry saved token" onPress={onRetry} />
+        </>
+      )}
+      <MachineTokenForm theme={theme} onConnected={onConnected} />
+    </View>
   );
 }
 
-function ActionAvailability({
-  result,
+function RequestedAction({
+  requested,
+  target,
   foreground,
+  muted,
+  green,
+  busy,
+  refreshing,
+  onApprove,
+  onDismiss,
 }: {
-  result: Catalog;
-  foreground: { color: string };
+  requested: NonNullable<z.output<typeof listApprovals.output>["request"]>;
+  target: Catalog["entries"][number] | null | undefined;
+  foreground: TextColor;
+  muted: TextColor;
+  green: string;
+  busy: boolean;
+  refreshing: boolean;
+  onApprove(entry: Catalog["entries"][number]): void;
+  onDismiss(): void;
 }) {
-  if (result.configured === 0)
-    return <Text style={foreground}>No HTTPS actions configured. You can still insert IDs.</Text>;
-  if (result.entries.length === 0)
-    return <Text style={foreground}>No configured action matches the accessible secrets.</Text>;
   return (
-    <Text style={foreground}>HTTPS action approvals are separate and expire after 10 minutes.</Text>
+    <View style={{ gap: 4 }}>
+      {target ? (
+        <ActionRow
+          entry={target}
+          requested
+          foreground={foreground}
+          muted={muted}
+          green={green}
+          disabled={busy || refreshing}
+          onApprove={() => onApprove(target)}
+        />
+      ) : (
+        <Text style={muted}>Requested: {requested.action} · Not available for approval</Text>
+      )}
+      <Button title="Dismiss request" disabled={busy} onPress={onDismiss} />
+    </View>
+  );
+}
+
+function ApprovedList({
+  approved,
+  theme,
+  foreground,
+  busy,
+  onRevoke,
+}: {
+  approved: Approved;
+  theme: PluginButtonContentProps["theme"];
+  foreground: TextColor;
+  busy: boolean;
+  onRevoke(secretId: string, action: string): void;
+}) {
+  return (
+    <View style={{ gap: 8 }}>
+      <Text accessibilityRole="header" style={foreground}>
+        Approved
+      </Text>
+      {approved.map(({ secretId, action, expiresAt, used, outcome }) => (
+        <View key={`${secretId}:${action}`} style={{ gap: 4 }}>
+          <Text selectable style={foreground}>
+            {action} · {approvalStatus({ used, outcome, expiresAt })}
+          </Text>
+          <ApprovalButton
+            color={theme.colors.statusDanger}
+            title={`Revoke ${action}`}
+            disabled={busy}
+            onPress={() => onRevoke(secretId, action)}
+          />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function ActionLists({
+  requested,
+  target,
+  approved,
+  matches,
+  empty,
+  connected,
+  searching,
+  theme,
+  foreground,
+  muted,
+  green,
+  busy,
+  refreshing,
+  onApprove,
+  onDismiss,
+  onRevoke,
+}: {
+  requested: z.output<typeof listApprovals.output>["request"];
+  target: Catalog["entries"][number] | null | undefined;
+  approved: Approved;
+  matches: Catalog["entries"];
+  empty: boolean;
+  connected: boolean;
+  searching: boolean;
+  theme: PluginButtonContentProps["theme"];
+  foreground: TextColor;
+  muted: TextColor;
+  green: string;
+  busy: boolean;
+  refreshing: boolean;
+  onApprove(entry: Catalog["entries"][number]): void;
+  onDismiss(): void;
+  onRevoke(secretId: string, action: string): void;
+}) {
+  if (!requested && approved.length === 0 && !connected) return null;
+  return (
+    <ScrollView
+      style={{ maxHeight: 320 }}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ gap: 12 }}
+    >
+      {requested && (
+        <RequestedAction
+          requested={requested}
+          target={target}
+          foreground={foreground}
+          muted={muted}
+          green={green}
+          busy={busy}
+          refreshing={refreshing}
+          onApprove={onApprove}
+          onDismiss={onDismiss}
+        />
+      )}
+      {approved.length > 0 && (
+        <ApprovedList
+          approved={approved}
+          theme={theme}
+          foreground={foreground}
+          busy={busy}
+          onRevoke={onRevoke}
+        />
+      )}
+      {matches.length > 0 && (
+        <View style={{ gap: 8 }}>
+          <Text accessibilityRole="header" style={{ color: green }}>
+            Approvable actions
+          </Text>
+          {matches.slice(0, 25).map((entry) => (
+            <ActionRow
+              key={entry.action}
+              entry={entry}
+              foreground={foreground}
+              muted={muted}
+              green={green}
+              disabled={busy || refreshing}
+              onApprove={() => onApprove(entry)}
+            />
+          ))}
+        </View>
+      )}
+      {connected && empty && (
+        <Text style={muted}>No approvable actions{searching ? " match this search" : ""}.</Text>
+      )}
+    </ScrollView>
   );
 }

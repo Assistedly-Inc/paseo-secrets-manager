@@ -21,3 +21,24 @@ export function matchingSecrets<T extends { secretId: string; name: string }>(
       name.toLowerCase().includes(search) || secretId.toLowerCase().includes(search),
   );
 }
+
+/** The composer lists only actionable entries, searchable by any attached secret's name. */
+export function approvableActions<
+  T extends { action: string; secretId: string; credentialIds: readonly string[] },
+>(
+  catalog: { entries: readonly T[]; secrets: readonly { secretId: string; name: string }[] },
+  approved: readonly { action: string; secretId: string }[],
+  query: string,
+) {
+  const search = query.trim().toLowerCase();
+  const matchingIds = new Set(
+    catalog.secrets
+      .filter(({ name }) => name.toLowerCase().includes(search))
+      .map(({ secretId }) => secretId),
+  );
+  return catalog.entries.filter(
+    ({ action, secretId, credentialIds }) =>
+      (!search || credentialIds.some((id) => matchingIds.has(id))) &&
+      !approved.some((entry) => entry.action === action && entry.secretId === secretId),
+  );
+}
