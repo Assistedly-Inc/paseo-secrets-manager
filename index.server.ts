@@ -8,10 +8,12 @@ import {
   denyRequest,
   pendingRequests,
   listApprovals,
+  listActionReceipts,
   listSecrets,
   revoke,
   saveMachineToken,
 } from "./shared/contracts.js";
+import { ActionReceipts } from "./server/action-receipts.js";
 import { Approvals } from "./server/approvals.js";
 import { BitwardenActions, unavailable } from "./server/bitwarden.js";
 import { bitwardenAgentTools } from "./server/bitwarden-tools.js";
@@ -24,7 +26,8 @@ const contribute: PluginServerContribution = (server) => {
   const directory = resolveStateDirectory();
   const actions = new BitwardenActions(directory, keyringStore(directory));
   const submissions = new TokenSubmissions();
-  const approvals = new Approvals(actions);
+  const receipts = new ActionReceipts(directory);
+  const approvals = new Approvals(actions, receipts);
   server.handle(beginMachineToken, () => submissions.begin());
   server.handle(saveMachineToken, ({ ticketId, envelope }) =>
     submissions.complete(ticketId, envelope, (token) =>
@@ -35,6 +38,19 @@ const contribute: PluginServerContribution = (server) => {
   server.handle(catalog, () => actions.catalog());
   server.handle(listSecrets, () => actions.secrets());
   server.handle(listApprovals, ({ agentId }) => approvals.list(agentId));
+  server.handle(listActionReceipts, async ({ agentId }, { paseo }) => {
+    // The UI selects a chat, not a workspace. Resolve the scope on the daemon.
+    try {
+      const snapshot = (await paseo.agents.ref(agentId).refresh())?.agent;
+      if (!snapshot || snapshot.id !== agentId) return { receipts: [], incomplete: true };
+      return await receipts.list({
+        agentId: snapshot.id,
+        workspaceId: snapshot.workspaceId ?? null,
+      });
+    } catch {
+      return { receipts: [], incomplete: true };
+    }
+  });
   server.handle(pendingRequests, (_, { push, signal }) => {
     const stop = approvals.subscribe(() => {
       void push(approvals.pendingAgents()).catch(() => undefined);
@@ -48,7 +64,7 @@ const contribute: PluginServerContribution = (server) => {
   server.handle(approve, async ({ agentId, revision, requestId, ...selection }, { paseo }) => {
     const credentialRevision = actions.credentialRevision;
     const target = await actions.eligible(selection);
-    if (target !== revision) throw new Error(unavailable);
+    if (target.revision !== revision) throw new Error(unavailable);
     const agent = paseo.agents.ref(agentId);
     await agent.refresh();
     if (!agent.cwd || agent.archivedAt || actions.credentialRevision !== credentialRevision)
@@ -89,10 +105,12 @@ const contribute: PluginServerContribution = (server) => {
       ? { ...request, tools: [...request.tools, ...tools] }
       : request,
   );
-  return () => {
+  return async () => {
     submissions.close();
-    approvals.close();
+    const stopped = approvals.close();
     actions.close();
+    await stopped;
+    await receipts.flush();
   };
 };
 

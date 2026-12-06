@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { actionName, secretId, type Selection } from "../shared/contracts.js";
+import type { ReceiptService } from "../shared/receipts.js";
 import type { TokenStore } from "./token-store.js";
 
 import {
@@ -80,6 +81,29 @@ function fingerprint(config: Config, action: Action, revision: number) {
   return createHash("sha256")
     .update(JSON.stringify([config.cli, config.serverUrl, action, revision]))
     .digest("hex");
+}
+
+export interface ActionTarget {
+  revision: string;
+  service: ReceiptService;
+}
+
+const knownServices: ReadonlyMap<string, ReceiptService> = new Map([
+  ["api.cloudflare.com", "Cloudflare"],
+  ["api.dataforseo.com", "DataForSEO"],
+  ["api.firecrawl.dev", "Firecrawl"],
+  ["api.github.com", "GitHub"],
+]);
+
+function describeTarget(config: Config, action: Action, revision: number): ActionTarget {
+  // Do not persist a hostname: custom hostnames can embed customer or account identifiers.
+  const host = new URL(action.url).hostname;
+  return {
+    revision: fingerprint(config, action, revision),
+    service:
+      knownServices.get(host) ??
+      (host.endsWith(".googleapis.com") ? "Google" : "Custom HTTPS service"),
+  };
 }
 
 export class BitwardenActions {
@@ -298,7 +322,7 @@ export class BitwardenActions {
         check(signal);
         const target = Object.hasOwn(config.actions, name) && config.actions[name];
         if (!target || this.saving || this.revision !== revision) throw new Error(unavailable);
-        return fingerprint(config, target, revision);
+        return describeTarget(config, target, revision);
       },
       ...signals,
     );
@@ -311,7 +335,7 @@ export class BitwardenActions {
       const metadata = await this.metadata(config, signal);
       if (!credentialIds(action).every((id) => metadata.has(id))) throw new Error(unavailable);
       if (this.saving || this.revision !== revision) throw new Error(unavailable);
-      return fingerprint(config, action, revision);
+      return describeTarget(config, action, revision);
     });
   }
 

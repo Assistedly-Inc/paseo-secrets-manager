@@ -1,14 +1,14 @@
 import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { envelopeSchema, ticketSchema } from "./sealing.js";
+import { actionName, chatReceiptLimit, identityId as agentId, receipt } from "./receipts.js";
+export { actionName } from "./receipts.js";
 
 export const secretId = z
   .string()
   .uuid()
   .transform((value) => value.toLowerCase());
-export const actionName = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/);
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
-const agentId = z.string().min(1).max(128);
 export const selection = z.object({ secretId, action: actionName }).strict();
 export type Selection = z.output<typeof selection>;
 const secretRows = z.array(
@@ -105,4 +105,12 @@ export const saveMachineToken = defineRpc({
   name: "bitwarden.machine-token.save",
   input: z.object({ ticketId: z.string().uuid(), envelope: envelopeSchema }).strict(),
   output: z.object({ accessible: z.number().int(), secrets: secretRows }).strict(),
+});
+
+export const listActionReceipts = defineRpc({
+  name: "bitwarden.action-receipts.list",
+  input: z.object({ agentId }).strict(),
+  output: z
+    .object({ receipts: z.array(receipt).max(chatReceiptLimit), incomplete: z.boolean() })
+    .strict(),
 });

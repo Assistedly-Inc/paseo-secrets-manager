@@ -9,6 +9,7 @@ import { approve, catalog, denyRequest, listApprovals, revoke } from "../shared/
 
 import { actionDescription, actionTitle } from "./action-copy.js";
 import { approvableActions, unconfiguredSecretMatches } from "./secret-refs.js";
+import { RecentReceipts } from "./receipts.js";
 import { MachineTokenForm } from "./token-form.js";
 
 type Catalog = z.output<typeof catalog.output>;
@@ -83,6 +84,7 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [showReceipts, setShowReceipts] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     let live = true;
@@ -221,6 +223,11 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
           })
         }
       />
+      <Button
+        title={showReceipts ? "Hide action receipts" : "Recent action receipts"}
+        onPress={() => setShowReceipts(!showReceipts)}
+      />
+      {showReceipts && <RecentReceipts agentId={agentId} theme={theme} />}
       {message ? (
         <Text accessibilityLiveRegion="polite" style={foreground}>
           {message}

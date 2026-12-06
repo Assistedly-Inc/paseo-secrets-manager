@@ -1,9 +1,10 @@
-import { mkdtemp, rm, writeFile, chmod } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { BitwardenActions } from "../server/bitwarden.js";
 import { bitwardenAgentTools } from "../server/bitwarden-tools.js";
+import { ActionReceipts } from "../server/action-receipts.js";
 import { Approvals } from "../server/approvals.js";
 import { sealBytes } from "../shared/sealing.js";
 import { TokenSubmissions } from "../server/token-submissions.js";
@@ -82,19 +83,26 @@ printf '%s' '${JSON.stringify({ id: secretId, value: fakeServiceToken })}'
       }),
   );
   const actions = new BitwardenActions(directory, tokens, request);
-  const approvals = new Approvals(actions);
+  const receipts = new ActionReceipts(directory);
+  const approvals = new Approvals(actions, receipts);
   cleanups.push(async () => {
-    approvals.close();
+    const stopped = approvals.close();
     actions.close();
+    await stopped;
+    await receipts.flush();
   });
-  return { actions, request, directory, cli, token, tokens, approvals };
+  return { actions, request, directory, cli, token, tokens, approvals, receipts };
 }
 
 const choice = { secretId, action: "health" };
 const signal = new AbortController().signal;
 
+function scope(agentId: string) {
+  return { agentId, workspaceId: "fixture-workspace" };
+}
+
 function context(id: string) {
-  return { agent: { id }, signal } as AgentToolContext;
+  return { agent: { id, workspaceId: scope(id).workspaceId }, signal } as AgentToolContext;
 }
 
 test("the picker gets eligible names and IDs without credential fields; grants are chat-specific", async () => {
@@ -165,7 +173,7 @@ test("expired and archived approvals fail closed", async () => {
   try {
     approvals.add("chat-a", choice, target);
     vi.advanceTimersByTime(600_000);
-    await expect(approvals.run("chat-a", choice, signal)).rejects.toThrow(
+    await expect(approvals.run(scope("chat-a"), choice, signal)).rejects.toThrow(
       "No usable approval for this action in this chat",
     );
     approvals.add("chat-a", choice, target);
@@ -188,7 +196,7 @@ test("configuration edits, inaccessible IDs, unsafe files and CLI errors fail cl
     path.join(directory, "actions.json"),
     JSON.stringify({ cli, actions: { health: { secretId, url: "https://elsewhere.example" } } }),
   );
-  await expect(approvals.run("chat-a", choice, signal)).rejects.toThrow(
+  await expect(approvals.run(scope("chat-a"), choice, signal)).rejects.toThrow(
     "Bitwarden operation unavailable",
   );
   const configFile = path.join(directory, "actions.json");
@@ -251,7 +259,7 @@ test("saved machine tokens are sealed, validated before storage and clear pendin
     secrets: [{ secretId, name: "Service health", actions: ["health"] }],
   });
   expect(token.value).toBe(newToken);
-  expect(await actions.eligible(choice)).not.toBe(target);
+  expect((await actions.eligible(choice)).revision).not.toBe(target.revision);
   expect(approvals.list("chat-a")).toEqual({ request: null, approvals: [] });
   const replay = await submissions
     .complete(ticket.id, envelope, async () => ({}))
@@ -420,7 +428,7 @@ test("a Worker binding uses two explicit Secrets Manager records and consumes it
 });
 
 test("Firecrawl search uses one approved fixed query and returns only bounded public metadata", async () => {
-  const { directory, cli, actions, approvals, request } = await fixture();
+  const { directory, cli, actions, approvals, request, receipts } = await fixture();
   const searchChoice = { secretId, action: "firecrawl-search" };
   const query = "open source home health agency software";
   const url = "https://api.firecrawl.dev/v2/search";
@@ -432,7 +440,9 @@ test("Firecrawl search uses one approved fixed query and returns only bounded pu
   await configure(target);
   const catalog = await actions.catalog();
   expect(catalog.entries[0]).toMatchObject({ query, url, auth: "firecrawl-search" });
-  await expect(approvals.run("chat", searchChoice, signal)).rejects.toThrow("No usable approval");
+  await expect(approvals.run(scope("chat"), searchChoice, signal)).rejects.toThrow(
+    "No usable approval",
+  );
   expect(request).not.toHaveBeenCalled();
   approvals.add("chat", searchChoice, await actions.eligible(searchChoice));
   request.mockResolvedValueOnce(
@@ -454,7 +464,7 @@ test("Firecrawl search uses one approved fixed query and returns only bounded pu
       },
     }),
   );
-  expect(await approvals.run("chat", searchChoice, signal)).toEqual({
+  expect(await approvals.run(scope("chat"), searchChoice, signal)).toEqual({
     status: 200,
     results: [
       { url: "https://example.org/repo", title: "Example Project", description: "x".repeat(400) },
@@ -469,40 +479,71 @@ test("Firecrawl search uses one approved fixed query and returns only bounded pu
       body: JSON.stringify({ query, limit: 10, sources: ["web"] }),
     }),
   );
-  await expect(approvals.run("chat", searchChoice, signal)).rejects.toThrow("No usable approval");
+  await expect(approvals.run(scope("chat"), searchChoice, signal)).rejects.toThrow(
+    "No usable approval",
+  );
   approvals.add("chat", searchChoice, await actions.eligible(searchChoice));
   request.mockResolvedValueOnce(new Response("x".repeat(128 * 1024 + 1)));
-  await expect(approvals.run("chat", searchChoice, signal)).rejects.toThrow(
+  await expect(approvals.run(scope("chat"), searchChoice, signal)).rejects.toThrow(
     "Bitwarden operation unavailable",
   );
   approvals.add("chat", searchChoice, await actions.eligible(searchChoice));
   await configure({ ...target, auth: { ...auth, query: "different query" } });
-  await expect(approvals.run("chat", searchChoice, signal)).rejects.toThrow(
+  await expect(approvals.run(scope("chat"), searchChoice, signal)).rejects.toThrow(
     "Bitwarden operation unavailable",
   );
   await configure({ ...target, url: `${url}?redirect=anything` });
   await expect(actions.eligible(searchChoice)).rejects.toThrow("Bitwarden operation unavailable");
   expect(request).toHaveBeenCalledTimes(2);
+  const { receipts: rows } = await receipts.list(scope("chat"));
+  expect(rows.map(({ service, action, outcome }) => ({ service, action, outcome }))).toEqual(
+    ["not-sent", "no-result", 200].map((outcome) => ({
+      service: "Firecrawl",
+      action: searchChoice.action,
+      outcome,
+    })),
+  );
+  const stored = await readFile(path.join(directory, "action-receipts-v1.json"), "utf8");
+  for (const privateValue of [
+    query,
+    "different query",
+    url,
+    secretId,
+    fakeServiceToken,
+    "Example Project",
+    "example.org",
+    catalog.entries[0]!.revision,
+  ]) {
+    expect(stored).not.toContain(privateValue);
+  }
 });
 
 test("approving resumes the exact waiting tool once, without using unrelated approvals", async () => {
   const { actions, approvals, request } = await fixture();
   const [list, run, ask] = bitwardenAgentTools(approvals);
   const other = { ...choice, action: "other" };
-  approvals.add("chat-a", other, "other-revision");
+  approvals.add("chat-a", other, { revision: "other-revision", service: "Custom HTTPS service" });
   const pending = ask.execute({ action: "health" }, context("chat-a"));
   await vi.waitFor(() => expect(approvals.pendingAgents()).toEqual({ agentIds: ["chat-a"] }));
   const { id, revision } = approvals.list("chat-a").request!;
   expect(ask.input.safeParse({ action: "health", agentId: "chat-b" }).success).toBe(false);
   expect((await ask.execute({ action: "unknown" }, context("chat-a"))).isError).toBe(true);
   expect((await ask.execute({ action: "health" }, context("chat-a"))).isError).toBe(true);
-  expect(() => approvals.approveRequest("chat-b", id, choice, revision)).toThrow();
-  expect(() => approvals.approveRequest("chat-a", id, other, revision)).toThrow();
-  expect(() => approvals.add("chat-a", choice, revision)).toThrow();
+  expect(() =>
+    approvals.approveRequest("chat-b", id, choice, { revision, service: "Custom HTTPS service" }),
+  ).toThrow();
+  expect(() =>
+    approvals.approveRequest("chat-a", id, other, { revision, service: "Custom HTTPS service" }),
+  ).toThrow();
+  expect(() =>
+    approvals.add("chat-a", choice, { revision, service: "Custom HTTPS service" }),
+  ).toThrow();
   expect((await run.execute(choice, context("chat-a"))).isError).toBe(true);
   expect(request).not.toHaveBeenCalled();
   approvals.approveRequest("chat-a", id, choice, await actions.eligible(choice));
-  expect(() => approvals.approveRequest("chat-a", id, choice, revision)).toThrow();
+  expect(() =>
+    approvals.approveRequest("chat-a", id, choice, { revision, service: "Custom HTTPS service" }),
+  ).toThrow();
   expect((await run.execute(choice, context("chat-a"))).isError).toBe(true);
   expect((await pending).structuredContent).toEqual({ action: "health", status: 200 });
   expect(approvals.list("chat-a").request).toBeNull();
@@ -513,38 +554,53 @@ test("approving resumes the exact waiting tool once, without using unrelated app
 });
 
 test("denial unblocks the agent without a request, and stale clicks cannot approve a new call", async () => {
-  const { approvals, request } = await fixture();
-  const rejected = approvals.request("chat", "health", signal);
+  const { approvals, request, receipts } = await fixture();
+  const rejected = approvals.request(scope("chat"), "health", signal);
   await vi.waitFor(() => expect(approvals.list("chat").request).not.toBeNull());
   const first = approvals.list("chat").request!;
   expect(approvals.deny("another-chat", first.id)).toBe(false);
   expect(approvals.deny("chat", first.id)).toBe(true);
   await expect(rejected).resolves.toEqual({ action: "health", status: "denied" });
   const controller = new AbortController();
-  const next = approvals.request("chat", "health", controller.signal);
+  const next = approvals.request(scope("chat"), "health", controller.signal);
   await vi.waitFor(() => expect(approvals.list("chat").request).not.toBeNull());
   expect(approvals.deny("chat", first.id)).toBe(false);
-  expect(() => approvals.approveRequest("chat", first.id, choice, first.revision)).toThrow();
+  expect(() =>
+    approvals.approveRequest("chat", first.id, choice, {
+      revision: first.revision,
+      service: "Custom HTTPS service",
+    }),
+  ).toThrow();
   controller.abort();
   await expect(next).resolves.toEqual({ action: "health", status: "cancelled" });
   expect(approvals.pendingAgents()).toEqual({ agentIds: [] });
   expect(request).not.toHaveBeenCalled();
+  expect((await receipts.list(scope("chat"))).receipts.map(({ outcome }) => outcome)).toEqual([
+    "cancelled",
+    "denied",
+  ]);
+  expect((await receipts.list(scope("another-chat"))).receipts).toEqual([]);
 });
 
 test("the pending badge clears when the request expires or credentials are replaced", async () => {
-  const { approvals, request } = await fixture();
+  const { approvals, request, receipts } = await fixture();
   const seen = vi.fn(() => approvals.pendingAgents());
   const stop = approvals.subscribe(seen);
   const clock = vi.spyOn(Date, "now");
   try {
-    const pending = approvals.request("chat", "health", signal);
+    const pending = approvals.request(scope("chat"), "health", signal);
     await vi.waitFor(() => expect(approvals.list("chat").request).not.toBeNull());
     const expired = approvals.list("chat").request!;
     clock.mockReturnValue(expired.expiresAt);
-    expect(() => approvals.approveRequest("chat", expired.id, choice, expired.revision)).toThrow();
+    expect(() =>
+      approvals.approveRequest("chat", expired.id, choice, {
+        revision: expired.revision,
+        service: "Custom HTTPS service",
+      }),
+    ).toThrow();
     await expect(pending).resolves.toEqual({ action: "health", status: "expired" });
     clock.mockRestore();
-    const replaced = approvals.request("chat", "health", signal);
+    const replaced = approvals.request(scope("chat"), "health", signal);
     await vi.waitFor(() => expect(approvals.list("chat").request).not.toBeNull());
     approvals.clear();
     await expect(replaced).resolves.toEqual({ action: "health", status: "cancelled" });
@@ -556,6 +612,10 @@ test("the pending badge clears when the request expires or credentials are repla
       [],
     ]);
     expect(request).not.toHaveBeenCalled();
+    expect((await receipts.list(scope("chat"))).receipts.map(({ outcome }) => outcome)).toEqual([
+      "cancelled",
+      "expired",
+    ]);
   } finally {
     clock.mockRestore();
     stop();
@@ -563,22 +623,26 @@ test("the pending badge clears when the request expires or credentials are repla
 });
 
 test("one approval sends at most one read even across concurrent runs", async () => {
-  const { actions, approvals, request } = await fixture();
+  const { actions, approvals, request, receipts } = await fixture();
   const target = await actions.eligible(choice);
   approvals.add("chat-a", choice, target);
   const outcomes = await Promise.allSettled([
-    approvals.run("chat-a", choice, signal),
-    approvals.run("chat-a", choice, signal),
+    approvals.run(scope("chat-a"), choice, signal),
+    approvals.run(scope("chat-a"), choice, signal),
   ]);
   expect(outcomes.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
   expect(request).toHaveBeenCalledTimes(1);
   expect(approvals.list("chat-a").approvals[0]).toMatchObject({ used: true, outcome: 200 });
   request.mockRejectedValueOnce(new Error("connection lost"));
   approvals.add("chat-a", choice, target);
-  await expect(approvals.run("chat-a", choice, signal)).rejects.toThrow();
-  await expect(approvals.run("chat-a", choice, signal)).rejects.toThrow();
+  await expect(approvals.run(scope("chat-a"), choice, signal)).rejects.toThrow();
+  await expect(approvals.run(scope("chat-a"), choice, signal)).rejects.toThrow();
   expect(request).toHaveBeenCalledTimes(2);
   expect(approvals.list("chat-a").approvals[0]).toMatchObject({ used: true, outcome: "no-result" });
+  expect((await receipts.list(scope("chat-a"))).receipts.map(({ outcome }) => outcome)).toEqual([
+    "no-result",
+    200,
+  ]);
 });
 
 test("an unsupported action does not block connecting or approving a valid neighbor", async () => {
@@ -601,10 +665,10 @@ test("an unsupported action does not block connecting or approving a valid neigh
   const result = await actions.catalog();
   expect(result).toMatchObject({ connected: true, configured: 1, invalidActions: 2 });
   expect(result.entries.map(({ action }) => action)).toEqual(["health"]);
-  await expect(approvals.request("chat-a", "unsupported", signal)).rejects.toThrow();
+  await expect(approvals.request(scope("chat-a"), "unsupported", signal)).rejects.toThrow();
   await expect(actions.eligible({ secretId, action: "malformed" })).rejects.toThrow();
   approvals.add("chat-a", choice, await actions.eligible(choice));
-  await expect(approvals.run("chat-a", choice, signal)).resolves.toEqual({ status: 200 });
+  await expect(approvals.run(scope("chat-a"), choice, signal)).resolves.toEqual({ status: 200 });
   expect(request).toHaveBeenCalledTimes(1);
 });
 
@@ -615,4 +679,19 @@ test("connection status verifies the saved token without returning metadata", as
   await expect(actions.connectionStatus()).resolves.toEqual({ connected: false });
   token.value = "invalid-fixture-token";
   await expect(actions.connectionStatus()).rejects.toThrow("Bitwarden operation unavailable");
+});
+
+test("a receipt write failure does not block approval, retry a request, or expose the storage error", async () => {
+  const { actions, approvals, directory, request, receipts } = await fixture();
+  await writeFile(path.join(directory, "action-receipts-v1.json"), "unsafe receipt fixture", {
+    mode: 0o600,
+  });
+  const pending = approvals.request(scope("chat"), "health", signal);
+  await vi.waitFor(() => expect(approvals.list("chat").request).not.toBeNull());
+  const { id } = approvals.list("chat").request!;
+  approvals.approveRequest("chat", id, choice, await actions.eligible(choice));
+  await expect(pending).resolves.toEqual({ action: "health", status: 200 });
+  expect(await receipts.list(scope("chat"))).toEqual({ receipts: [], incomplete: true });
+  await expect(approvals.run(scope("chat"), choice, signal)).rejects.toThrow("No usable approval");
+  expect(request).toHaveBeenCalledTimes(1);
 });

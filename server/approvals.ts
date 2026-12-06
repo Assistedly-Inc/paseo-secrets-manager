@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Selection } from "../shared/contracts.js";
-import { unavailable, type BitwardenActions } from "./bitwarden.js";
+import type { Receipt, ReceiptScope } from "../shared/receipts.js";
+import type { ActionReceipts } from "./action-receipts.js";
+import { unavailable, type ActionTarget, type BitwardenActions } from "./bitwarden.js";
 
 const lifetimeMs = 10 * 60_000;
 const limit = 128;
@@ -29,7 +31,7 @@ interface Grant {
   reserved: boolean;
   agentId: string;
   selection: Selection;
-  target: string;
+  target: ActionTarget;
   expiresAt: number;
   used: boolean;
   outcome?: "in-flight" | "no-result" | number;
@@ -40,6 +42,7 @@ interface Grant {
 export class Approvals {
   private readonly grants = new Map<string, Grant>();
   private readonly requests = new Map<string, PendingRequest>();
+  private readonly running = new Set<Promise<unknown>>();
   private readonly listeners = new Set<() => void>();
 
   subscribe(listener: () => void) {
@@ -60,15 +63,28 @@ export class Approvals {
   private generation = 0;
   private closed = false;
 
-  constructor(private readonly actions: BitwardenActions) {}
+  constructor(
+    private readonly actions: BitwardenActions,
+    private readonly receipts?: ActionReceipts,
+  ) {}
+
+  private record(
+    scope: ReceiptScope,
+    action: string,
+    target: ActionTarget,
+    outcome: Receipt["outcome"],
+  ) {
+    this.receipts?.record(scope, action, target.service, outcome);
+  }
 
   private key(agentId: string, { secretId, action }: Selection) {
     return JSON.stringify([agentId, secretId, action]);
   }
 
-  async request(agentId: string, action: string, signal: AbortSignal) {
+  async request(scope: ReceiptScope, action: string, signal: AbortSignal) {
+    const { agentId } = scope;
     const generation = this.generation;
-    const revision = await this.actions.requestTarget(action, signal);
+    const target = await this.actions.requestTarget(action, signal);
     this.prune();
     if (
       this.closed ||
@@ -78,13 +94,23 @@ export class Approvals {
       this.requests.has(agentId)
     )
       throw new Error(unavailable);
-    const decision = await this.waitForDecision(agentId, action, revision, signal);
+    const decision = await this.waitForDecision(scope, action, target, signal);
     if (decision.status !== "approved") return { action, status: decision.status };
-    const result = await this.runGrant(decision.grant, signal);
+    if (this.closed) {
+      this.record(scope, action, decision.grant.target, "not-sent");
+      throw new Error(unavailable);
+    }
+    const result = await this.runGrant(scope, decision.grant, signal);
     return { ...result, action };
   }
 
-  private waitForDecision(agentId: string, action: string, revision: string, signal: AbortSignal) {
+  private waitForDecision(
+    scope: ReceiptScope,
+    action: string,
+    target: ActionTarget,
+    signal: AbortSignal,
+  ) {
+    const { agentId } = scope;
     let resolve!: (decision: Decision) => void;
     const promise = new Promise<Decision>((settle) => {
       resolve = settle;
@@ -95,13 +121,14 @@ export class Approvals {
       this.requests.delete(agentId);
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
+      if (decision.status !== "approved") this.record(scope, action, target, decision.status);
       resolve(decision);
       this.changed();
     };
     const request = {
       id: randomUUID(),
       action,
-      revision,
+      revision: target.revision,
       expiresAt: Date.now() + lifetimeMs,
       finish,
     };
@@ -121,14 +148,14 @@ export class Approvals {
     return true;
   }
 
-  approveRequest(agentId: string, id: string, selection: Selection, target: string) {
+  approveRequest(agentId: string, id: string, selection: Selection, target: ActionTarget) {
     this.prune();
     const request = this.requests.get(agentId);
     if (
       !request ||
       request.id !== id ||
       request.action !== selection.action ||
-      request.revision !== target
+      request.revision !== target.revision
     )
       throw new Error(unavailable);
     const grant = this.createGrant(agentId, selection, target, true);
@@ -136,13 +163,18 @@ export class Approvals {
     return { expiresAt: grant.expiresAt };
   }
 
-  add(agentId: string, selection: Selection, target: string) {
+  add(agentId: string, selection: Selection, target: ActionTarget) {
     this.prune();
     if (this.requests.get(agentId)?.action === selection.action) throw new Error(unavailable);
     return { expiresAt: this.createGrant(agentId, selection, target, false).expiresAt };
   }
 
-  private createGrant(agentId: string, selection: Selection, target: string, reserved: boolean) {
+  private createGrant(
+    agentId: string,
+    selection: Selection,
+    target: ActionTarget,
+    reserved: boolean,
+  ) {
     const key = this.key(agentId, selection);
     if (this.closed || (this.grants.size >= limit && !this.grants.has(key)))
       throw new Error(unavailable);
@@ -196,14 +228,25 @@ export class Approvals {
     };
   }
 
-  async run(agentId: string, selection: Selection, signal: AbortSignal) {
+  async run(scope: ReceiptScope, selection: Selection, signal: AbortSignal) {
+    const { agentId } = scope;
     this.prune();
     const grant = this.grants.get(this.key(agentId, selection));
     if (!grant || grant.used || grant.reserved) throw new ApprovalRequired();
-    return this.runGrant(grant, signal);
+    return this.runGrant(scope, grant, signal);
   }
 
-  private async runGrant(grant: Grant, signal: AbortSignal) {
+  private async runGrant(scope: ReceiptScope, grant: Grant, signal: AbortSignal) {
+    const attempt = this.attempt(scope, grant, signal);
+    this.running.add(attempt);
+    try {
+      return await attempt;
+    } finally {
+      this.running.delete(attempt);
+    }
+  }
+
+  private async attempt(scope: ReceiptScope, grant: Grant, signal: AbortSignal) {
     let claimedByThisCall = false;
     const claimAttempt = () => {
       if (grant.used || grant.controller.signal.aborted || Date.now() >= grant.expiresAt)
@@ -216,17 +259,27 @@ export class Approvals {
     try {
       const result = await this.actions.run(
         grant.selection,
-        grant.target,
+        grant.target.revision,
         claimAttempt,
         signal,
         grant.controller.signal,
       );
       grant.outcome = result.status;
+      if (claimedByThisCall)
+        this.record(scope, grant.selection.action, grant.target, result.status);
       return result;
     } catch (error) {
-      if (grant.reserved || (grant.outcome === "in-flight" && claimedByThisCall)) {
+      if (grant.reserved || claimedByThisCall) {
         grant.used = true;
         grant.outcome = "no-result";
+        this.record(
+          scope,
+          grant.selection.action,
+          grant.target,
+          claimedByThisCall ? "no-result" : "not-sent",
+        );
+      } else if (!grant.used) {
+        this.record(scope, grant.selection.action, grant.target, "not-sent");
       }
       throw error;
     }
@@ -266,5 +319,6 @@ export class Approvals {
   close() {
     this.closed = true;
     this.clear();
+    return Promise.allSettled(this.running);
   }
 }
