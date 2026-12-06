@@ -616,3 +616,20 @@ test("connection status verifies the saved token without returning metadata", as
   token.value = "invalid-fixture-token";
   await expect(actions.connectionStatus()).rejects.toThrow("Bitwarden operation unavailable");
 });
+
+test("lost response after an approved request never makes the approval reusable", async () => {
+  const { actions, approvals, request } = await fixture();
+  request.mockRejectedValueOnce(new Error("response lost after dispatch"));
+  const [, run, ask] = bitwardenAgentTools(approvals);
+  const pending = ask.execute({ action: "health" }, context("chat-a"));
+  await vi.waitFor(() => expect(approvals.list("chat-a").request).not.toBeNull());
+  const { id, revision } = approvals.list("chat-a").request!;
+  approvals.approveRequest("chat-a", id, choice, await actions.eligible(choice));
+  expect((await pending).isError).toBe(true);
+  expect(approvals.list("chat-a").approvals).toEqual([
+    expect.objectContaining({ used: true, outcome: "no-result" }),
+  ]);
+  expect(() => approvals.approveRequest("chat-a", id, choice, revision)).toThrow();
+  expect((await run.execute(choice, context("chat-a"))).isError).toBe(true);
+  expect(request).toHaveBeenCalledTimes(1);
+});
