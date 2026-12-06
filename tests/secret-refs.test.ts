@@ -4,6 +4,7 @@ import {
   matchingSecrets,
   replaceMention,
   trailingMention,
+  unconfiguredSecretMatches,
 } from "../client/secret-refs.js";
 
 const firecrawl = { name: "Firecrawl API key", secretId: "07fa3545-e43b-41c3-9df1-8259ee5344eb" };
@@ -55,4 +56,19 @@ test("the composer action search uses secret names and keeps approved rows out o
   expect(approvableActions(catalog, [check], "")).toEqual([firecrawlSearch]);
   expect(approvableActions(catalog, [], github.secretId)).toEqual([]);
   expect(approvableActions(catalog, [], "Unconfigured")).toEqual([]);
+});
+
+test("unconfigured Cloudflare and other secrets are discoverable by name only", () => {
+  const cloudflare = { name: "Cloudflare read token", secretId: "fixture-id", actions: [] };
+  const configured = {
+    name: "Cloudflare worker token",
+    secretId: "worker-id",
+    actions: ["deploy"],
+  };
+  const other = { ...github, actions: [] };
+  const secrets = [cloudflare, configured, other];
+  expect(unconfiguredSecretMatches(secrets, "  CLOUDFLARE ")).toEqual([cloudflare]);
+  expect(unconfiguredSecretMatches(secrets, "github")).toEqual([other]);
+  expect(unconfiguredSecretMatches(secrets, cloudflare.secretId)).toEqual([]);
+  expect(unconfiguredSecretMatches(secrets, " ")).toEqual([]);
 });

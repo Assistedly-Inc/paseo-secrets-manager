@@ -8,7 +8,7 @@ import type { z } from "zod";
 import { approve, catalog, denyRequest, listApprovals, revoke } from "../shared/contracts.js";
 
 import { actionDescription, actionTitle } from "./action-copy.js";
-import { approvableActions } from "./secret-refs.js";
+import { approvableActions, unconfiguredSecretMatches } from "./secret-refs.js";
 import { MachineTokenForm } from "./token-form.js";
 
 type Catalog = z.output<typeof catalog.output>;
@@ -191,6 +191,7 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
         approved={approved}
         entries={result?.entries ?? []}
         matches={matches}
+        unconfigured={unconfiguredSecretMatches(result?.secrets ?? [], query)}
         empty={available.length === 0}
         connected={Boolean(result?.connected)}
         searching={Boolean(query.trim())}
@@ -406,6 +407,7 @@ function ActionLists({
   approved,
   entries,
   matches,
+  unconfigured,
   empty,
   connected,
   searching,
@@ -425,6 +427,7 @@ function ActionLists({
   entries: Catalog["entries"];
 
   matches: Catalog["entries"];
+  unconfigured: Catalog["secrets"];
   empty: boolean;
   connected: boolean;
   searching: boolean;
@@ -458,16 +461,6 @@ function ActionLists({
           onDismiss={onDismiss}
         />
       )}
-      {approved.length > 0 && (
-        <ApprovedList
-          approved={approved}
-          entries={entries}
-          theme={theme}
-          foreground={foreground}
-          busy={busy}
-          onRevoke={onRevoke}
-        />
-      )}
       {matches.length > 0 && (
         <View style={{ gap: 8 }}>
           <Text accessibilityRole="header" style={{ color: green }}>
@@ -486,9 +479,51 @@ function ActionLists({
           ))}
         </View>
       )}
-      {connected && empty && (
-        <Text style={muted}>No approvable actions{searching ? " match this search" : ""}.</Text>
+      {unconfigured.length > 0 ? (
+        <UnconfiguredResults secrets={unconfigured} foreground={foreground} muted={muted} />
+      ) : (
+        connected &&
+        empty && (
+          <Text style={muted}>No approvable actions{searching ? " match this search" : ""}.</Text>
+        )
+      )}
+      {approved.length > 0 && (
+        <ApprovedList
+          approved={approved}
+          entries={entries}
+          theme={theme}
+          foreground={foreground}
+          busy={busy}
+          onRevoke={onRevoke}
+        />
       )}
     </ScrollView>
+  );
+}
+
+function UnconfiguredResults({
+  secrets,
+  foreground,
+  muted,
+}: {
+  secrets: Catalog["secrets"];
+  foreground: TextColor;
+  muted: TextColor;
+}) {
+  return (
+    <View style={{ gap: 4 }}>
+      <Text accessibilityRole="header" style={foreground}>
+        Secrets without an action ({secrets.length})
+      </Text>
+      <Text style={muted}>Accessible in Bitwarden. Configure an action to use them here.</Text>
+      {secrets.slice(0, 25).map(({ secretId, name }) => (
+        <Text key={secretId} style={foreground}>
+          {name}
+        </Text>
+      ))}
+      {secrets.length > 25 && (
+        <Text style={muted}>Showing 25. Narrow your search to find more.</Text>
+      )}
+    </View>
   );
 }

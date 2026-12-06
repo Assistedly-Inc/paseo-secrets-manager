@@ -22,7 +22,19 @@ export function matchingSecrets<T extends { secretId: string; name: string }>(
   );
 }
 
-/** The composer lists only actionable entries, searchable by any attached secret's name. */
+/** Discover credentials without implying they can be approved or used. */
+export function unconfiguredSecretMatches<T extends { name: string; actions: readonly string[] }>(
+  secrets: readonly T[],
+  query: string,
+) {
+  const search = query.trim().toLowerCase();
+  if (!search) return [];
+  return secrets.filter(
+    ({ name, actions }) => actions.length === 0 && name.toLowerCase().includes(search),
+  );
+}
+
+/** Search approvable entries by any attached secret's name. */
 export function approvableActions<
   T extends { action: string; secretId: string; credentialIds: readonly string[] },
 >(
