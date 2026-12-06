@@ -96,6 +96,12 @@ export const revoke = defineRpc({
   output: z.object({ revoked: z.boolean() }),
 });
 
+export const revokeAll = defineRpc({
+  name: "bitwarden.approvals.revoke-all",
+  input: z.object({ agentId }).strict(),
+  output: z.object({}).strict(),
+});
+
 export const beginMachineToken = defineRpc({
   name: "bitwarden.machine-token.begin",
   input: z.object({}).strict(),

@@ -13,6 +13,12 @@ export class ApprovalRequired extends Error {
   }
 }
 
+class PreparationCancelled extends Error {
+  constructor() {
+    super(unavailable);
+  }
+}
+
 interface PendingRequest {
   id: string;
   action: string;
@@ -40,6 +46,7 @@ interface Grant {
 export class Approvals {
   private readonly grants = new Map<string, Grant>();
   private readonly requests = new Map<string, PendingRequest>();
+  private readonly preparations = new Map<AbortController, string>();
   private readonly listeners = new Set<() => void>();
 
   subscribe(listener: () => void) {
@@ -57,7 +64,6 @@ export class Approvals {
   private changed() {
     for (const listener of this.listeners) listener();
   }
-  private generation = 0;
   private closed = false;
 
   constructor(private readonly actions: BitwardenActions) {}
@@ -66,22 +72,69 @@ export class Approvals {
     return JSON.stringify([agentId, secretId, action]);
   }
 
+  // Keep only live validation work, not a permanent generation entry per chat.
+  private async prepare<T, R>(
+    agentId: string,
+    validate: (signal: AbortSignal) => Promise<T>,
+    commit: (value: T) => R,
+  ): Promise<R> {
+    if (this.closed) throw new Error(unavailable);
+    const controller = new AbortController();
+    this.preparations.set(controller, agentId);
+    try {
+      const value = await validate(controller.signal);
+      if (controller.signal.aborted) throw new Error(unavailable);
+      // No await between the cancellation check and publishing the request or grant.
+      return commit(value);
+    } catch (error) {
+      if (controller.signal.aborted) throw new PreparationCancelled();
+      throw error;
+    } finally {
+      this.preparations.delete(controller);
+    }
+  }
+
   async request(agentId: string, action: string, signal: AbortSignal) {
-    const generation = this.generation;
-    const revision = await this.actions.requestTarget(action, signal);
-    this.prune();
-    if (
-      this.closed ||
-      signal.aborted ||
-      generation !== this.generation ||
-      this.requests.size >= limit ||
-      this.requests.has(agentId)
-    )
-      throw new Error(unavailable);
-    const decision = await this.waitForDecision(agentId, action, revision, signal);
+    const decision = await this.prepare(
+      agentId,
+      (revoked) => this.actions.requestTarget(action, signal, revoked),
+      (revision) => {
+        this.prune();
+        if (signal.aborted || this.requests.size >= limit || this.requests.has(agentId))
+          throw new Error(unavailable);
+        return this.waitForDecision(agentId, action, revision, signal);
+      },
+    ).catch((error: unknown): Decision => {
+      if (error instanceof PreparationCancelled) return { status: "cancelled" };
+      throw error;
+    });
     if (decision.status !== "approved") return { action, status: decision.status };
     const result = await this.runGrant(decision.grant, signal);
     return { ...result, action };
+  }
+
+  approve(
+    agentId: string,
+    selection: Selection,
+    revision: string,
+    requestId: string | undefined,
+    isActive: () => Promise<boolean>,
+  ) {
+    const credentialRevision = this.actions.credentialRevision;
+    return this.prepare(
+      agentId,
+      async (signal) => {
+        const target = await this.actions.eligible(selection, signal);
+        if (signal.aborted || target !== revision) throw new Error(unavailable);
+        if (!(await isActive()) || this.actions.credentialRevision !== credentialRevision)
+          throw new Error(unavailable);
+        return target;
+      },
+      (target) =>
+        requestId
+          ? this.approveRequest(agentId, requestId, selection, target)
+          : this.add(agentId, selection, target),
+    );
   }
 
   private waitForDecision(agentId: string, action: string, revision: string, signal: AbortSignal) {
@@ -250,15 +303,23 @@ export class Approvals {
     return true;
   }
 
+  private cancelPreparations(agentId?: string) {
+    for (const [controller, owner] of this.preparations) {
+      if (agentId !== undefined && agentId !== owner) continue;
+      this.preparations.delete(controller);
+      controller.abort();
+    }
+  }
+
   revokeAgent(agentId: string) {
-    this.generation++;
-    this.requests.get(agentId)?.finish({ status: "cancelled" });
+    this.cancelPreparations(agentId);
     for (const grant of this.grants.values())
       if (grant.agentId === agentId) this.revoke(agentId, grant.selection);
+    this.requests.get(agentId)?.finish({ status: "cancelled" });
   }
 
   clear() {
-    this.generation++;
+    this.cancelPreparations();
     for (const request of this.requests.values()) request.finish({ status: "cancelled" });
     for (const grant of this.grants.values()) this.revoke(grant.agentId, grant.selection);
   }

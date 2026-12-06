@@ -1,11 +1,18 @@
 // Native controls and the bounded picker rows use inline styles and handlers.
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
 import { useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { Button, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
-import { approve, catalog, denyRequest, listApprovals, revoke } from "../shared/contracts.js";
+import {
+  approve,
+  catalog,
+  denyRequest,
+  listApprovals,
+  revoke,
+  revokeAll,
+} from "../shared/contracts.js";
 
 import { actionDescription, actionTitle } from "./action-copy.js";
 import { approvableActions, unconfiguredSecretMatches } from "./secret-refs.js";
@@ -71,6 +78,7 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
   const grant = useRpc(approve);
   const remove = useRpc(revoke);
   const dismiss = useRpc(denyRequest);
+  const removeAll = useRpc(revokeAll);
   const [result, setResult] = useState<Catalog | null>(null);
   const [approvals, setApprovals] = useState<Approved>([]);
   const [pending, setPending] = useState<z.output<typeof listApprovals.output>["request"]>(null);
@@ -82,32 +90,54 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
   const [refreshing, setRefreshing] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [revokingAll, setRevokingAll] = useState(false);
   const [message, setMessage] = useState("");
   const [now, setNow] = useState(Date.now);
+  const mutation = useRef<{ revokeAll: boolean } | null>(null);
+  const listSequence = useRef(0);
+  const invalidateApprovals = useCallback(() => {
+    listSequence.current++;
+  }, []);
+  const refreshApprovals = useCallback(async () => {
+    const sequence = ++listSequence.current;
+    const current = await list({ agentId });
+    if (sequence !== listSequence.current) return;
+    setNow(Date.now());
+    updateApprovals(current);
+  }, [agentId, list, updateApprovals]);
   useEffect(() => {
-    let live = true;
     const refresh = () => {
       setNow(Date.now());
-      void list({ agentId })
-        .then((current) => (live ? updateApprovals(current) : undefined))
-        .catch(() => undefined);
+      if (!mutation.current) void refreshApprovals().catch(() => undefined);
     };
     refresh();
     const timer = setInterval(refresh, 5000);
     return () => {
-      live = false;
+      invalidateApprovals();
       clearInterval(timer);
     };
-  }, [agentId, list, updateApprovals]);
+  }, [invalidateApprovals, refreshApprovals]);
 
-  function perform(operation: () => Promise<void>) {
+  function perform(operation: (isCurrent: () => boolean) => Promise<void>, bulk = false) {
+    if (mutation.current && (!bulk || mutation.current.revokeAll)) return;
+    const active = { revokeAll: bulk };
+    const isCurrent = () => mutation.current === active;
+    mutation.current = active;
+    invalidateApprovals();
     setBusy(true);
+    setRevokingAll(bulk);
     setMessage("");
-    void operation()
-      .catch(() =>
-        setMessage("Bitwarden operation failed. Check the connection or refresh the list."),
-      )
-      .finally(() => setBusy(false));
+    void operation(isCurrent)
+      .catch(() => {
+        if (isCurrent())
+          setMessage("Bitwarden operation failed. Check the connection or refresh the list.");
+      })
+      .finally(() => {
+        if (!isCurrent()) return;
+        mutation.current = null;
+        setRevokingAll(false);
+        setBusy(false);
+      });
   }
   const refreshSecrets = useCallback(async () => {
     setRefreshing(true);
@@ -145,9 +175,11 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
     { secretId, action, revision }: Catalog["entries"][number],
     requestId?: string,
   ) {
-    perform(async () => {
+    perform(async (isCurrent) => {
       await grant({ agentId, secretId, action, revision, ...(requestId ? { requestId } : {}) });
-      updateApprovals(await list({ agentId }));
+      if (!isCurrent()) return;
+      await refreshApprovals();
+      if (!isCurrent()) return;
       setMessage(
         requestId
           ? "Approved. Running the requested action."
@@ -204,21 +236,37 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
         onApprove={approveOnce}
         onDismiss={() =>
           requested &&
-          perform(async () => {
+          perform(async (isCurrent) => {
             const { denied } = await dismiss({ agentId, requestId: requested.id });
+            if (!isCurrent()) return;
             setMessage(
               denied
                 ? "Denied. No request was sent."
                 : "This approval request is no longer pending.",
             );
-            updateApprovals(await list({ agentId }));
+            await refreshApprovals();
           })
         }
         onRevoke={(secretId, action) =>
-          perform(async () => {
+          perform(async (isCurrent) => {
             await remove({ agentId, secretId, action });
-            updateApprovals(await list({ agentId }));
+            if (isCurrent()) await refreshApprovals();
           })
+        }
+      />
+      <ApprovalButton
+        color={theme.colors.statusDanger}
+        title="Revoke all in this chat"
+        disabled={revokingAll}
+        onPress={() =>
+          perform(async () => {
+            await removeAll({ agentId });
+            updateApprovals({ approvals: [], request: null });
+            setMessage(
+              "Cleared this chat’s approvals and pending requests. Calls already sent may still take effect.",
+            );
+            await refreshApprovals().catch(() => undefined);
+          }, true)
         }
       />
       {message ? (

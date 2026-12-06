@@ -616,3 +616,166 @@ test("connection status verifies the saved token without returning metadata", as
   token.value = "invalid-fixture-token";
   await expect(actions.connectionStatus()).rejects.toThrow("Bitwarden operation unavailable");
 });
+
+function gate() {
+  let open!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open, wait };
+}
+
+test("revoke all clears only this chat’s grants and visible pending request", async () => {
+  const { actions, approvals, request, token } = await fixture();
+  const target = await actions.eligible(choice);
+  approvals.add("chat-a", choice, target);
+  await approvals.run("chat-a", choice, signal); // Keep a completed receipt in A.
+  approvals.add("chat-a", { ...choice, action: "other" }, target);
+  approvals.add("chat-b", choice, target);
+  const a = approvals.request("chat-a", "health", signal);
+  const b = approvals.request("chat-b", "health", signal);
+  await vi.waitFor(() => expect(approvals.pendingAgents().agentIds).toHaveLength(2));
+  const old = approvals.list("chat-a").request!;
+  const otherChat = approvals.list("chat-b");
+  const push = vi.fn(() => approvals.pendingAgents());
+  const stop = approvals.subscribe(push);
+
+  approvals.revokeAgent("chat-a");
+  approvals.revokeAgent("chat-a"); // Idempotent.
+  await expect(a).resolves.toEqual({ action: "health", status: "cancelled" });
+  expect(push).toHaveReturnedWith({ agentIds: ["chat-b"] });
+  expect(approvals.list("chat-a")).toEqual({ request: null, approvals: [] });
+  expect(approvals.list("chat-b")).toEqual(otherChat);
+  expect(() => approvals.approveRequest("chat-a", old.id, choice, old.revision)).toThrow();
+  expect(token.value).toBe(fakeMachineToken);
+  expect(request).toHaveBeenCalledTimes(1);
+
+  const { id, revision } = otherChat.request!;
+  approvals.approveRequest("chat-b", id, choice, revision);
+  await expect(b).resolves.toEqual({ action: "health", status: 200 });
+  expect(request).toHaveBeenCalledTimes(2);
+  stop();
+});
+
+test.each(["chat-only", "global"])(
+  "%s revocation fences registrations already validating, without blocking future requests",
+  async (scope) => {
+    const { actions, approvals, request } = await fixture();
+    const target = await actions.requestTarget("health", signal);
+    const validating = gate();
+    // Simulate validation that finishes even if its cancellation signal fires.
+    const validation = vi.spyOn(actions, "requestTarget").mockImplementation(async () => {
+      await validating.wait;
+      return target;
+    });
+    const a = approvals.request("chat-a", "health", signal);
+    const b = approvals.request("chat-b", "health", signal);
+    if (scope === "chat-only") approvals.revokeAgent("chat-a");
+    else approvals.clear();
+    expect(validation.mock.calls[0][2].aborted).toBe(true);
+    expect(validation.mock.calls[1][2].aborted).toBe(scope === "global");
+    validating.open();
+    await expect(a).resolves.toEqual({ action: "health", status: "cancelled" });
+    if (scope === "global") {
+      await expect(b).resolves.toEqual({ action: "health", status: "cancelled" });
+      expect(approvals.pendingAgents().agentIds).toEqual([]);
+    } else {
+      await vi.waitFor(() => expect(approvals.pendingAgents().agentIds).toEqual(["chat-b"]));
+      approvals.deny("chat-b", approvals.list("chat-b").request!.id);
+      await expect(b).resolves.toEqual({ action: "health", status: "denied" });
+    }
+    const next = approvals.request("chat-a", "health", signal);
+    await vi.waitFor(() => expect(approvals.pendingAgents().agentIds).toEqual(["chat-a"]));
+    approvals.deny("chat-a", approvals.list("chat-a").request!.id);
+    await expect(next).resolves.toEqual({ action: "health", status: "denied" });
+    expect(request).not.toHaveBeenCalled();
+  },
+);
+
+test("revoke all fences approval clicks awaiting the agent refresh, only in the selected chat", async () => {
+  const { actions, approvals, request } = await fixture();
+  const target = await actions.eligible(choice);
+  const refreshing = gate();
+  const isActive = vi.fn(async () => {
+    await refreshing.wait;
+    return true;
+  });
+  const a = approvals.approve("chat-a", choice, target, undefined, isActive);
+  const b = approvals.approve("chat-b", choice, target, undefined, isActive);
+  const revoked = expect(a).rejects.toThrow("Bitwarden operation unavailable");
+  await vi.waitFor(() => expect(isActive).toHaveBeenCalledTimes(2));
+  approvals.revokeAgent("chat-a");
+  refreshing.open();
+  await revoked;
+  await expect(b).resolves.toMatchObject({ expiresAt: expect.any(Number) });
+  expect(approvals.list("chat-a").approvals).toEqual([]);
+  expect(approvals.list("chat-b").approvals).toHaveLength(1);
+  await expect(
+    approvals.approve("chat-a", choice, target, undefined, isActive),
+  ).resolves.toMatchObject({
+    expiresAt: expect.any(Number),
+  });
+  expect(request).not.toHaveBeenCalled();
+});
+
+test("revoke all prevents a run still preparing from sending the HTTPS action", async () => {
+  const { actions, approvals, request, tokens, token } = await fixture();
+  approvals.add("chat-a", choice, await actions.eligible(choice));
+  const reading = gate();
+  const read = vi.spyOn(tokens, "read").mockImplementation(async () => {
+    await reading.wait;
+    return token.value;
+  });
+  const running = approvals.run("chat-a", choice, signal);
+  const cancelled = expect(running).rejects.toThrow("Bitwarden operation unavailable");
+  await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+  approvals.revokeAgent("chat-a");
+  reading.open();
+  await cancelled;
+  expect(request).not.toHaveBeenCalled();
+  expect(approvals.list("chat-a").approvals).toEqual([]);
+});
+
+test("revoke all aborts locally after dispatch without assuming remote effects were undone", async () => {
+  const { actions, approvals, request } = await fixture();
+  const target = await actions.eligible(choice);
+  approvals.add("chat-a", choice, target);
+  approvals.add("chat-b", choice, target);
+  const sent = gate();
+  const respond = gate();
+  const remoteEffect = vi.fn();
+  let dispatchedSignal: AbortSignal | null | undefined;
+  request.mockImplementationOnce(async (_, init) => {
+    dispatchedSignal = init?.signal;
+    sent.open();
+    await respond.wait;
+    remoteEffect(); // The other side can still act after the caller aborts.
+    return new Response(null, { status: 200 });
+  });
+  const running = approvals.run("chat-a", choice, signal);
+  const cancelled = expect(running).rejects.toThrow("Bitwarden operation unavailable");
+  await sent.wait;
+  expect(dispatchedSignal?.aborted).toBe(false);
+  approvals.revokeAgent("chat-a");
+  expect(dispatchedSignal?.aborted).toBe(true);
+  respond.open();
+  await cancelled;
+  expect(remoteEffect).toHaveBeenCalledOnce();
+  expect(approvals.list("chat-a").approvals).toEqual([]);
+  await expect(approvals.run("chat-a", choice, signal)).rejects.toThrow("No usable approval");
+  await expect(approvals.run("chat-b", choice, signal)).resolves.toEqual({ status: 200 });
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+test("revoke all stops an approved waiting request before its reserved grant can dispatch", async () => {
+  const { approvals, request } = await fixture();
+  const pending = approvals.request("chat-a", choice.action, signal);
+  const cancelled = expect(pending).rejects.toThrow("Bitwarden operation unavailable");
+  await vi.waitFor(() => expect(approvals.pendingAgents().agentIds).toEqual(["chat-a"]));
+  const { id, revision } = approvals.list("chat-a").request!;
+  approvals.approveRequest("chat-a", id, choice, revision);
+  approvals.revokeAgent("chat-a"); // Revoke before the waiting tool resumes.
+  await cancelled;
+  expect(request).not.toHaveBeenCalled();
+  expect(approvals.list("chat-a")).toEqual({ request: null, approvals: [] });
+});

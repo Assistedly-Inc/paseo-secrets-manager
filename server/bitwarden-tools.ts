@@ -36,7 +36,7 @@ export function bitwardenAgentTools(approvals: Approvals) {
     defineAgentTool({
       name: "bitwarden_request_approval",
       description:
-        "Request and run one known host-configured action by name. The call waits for the user to approve or deny in Secrets. Approval automatically runs only this action and returns its result here. Continue from that result; do not list approvals, run the action again, or ask the user to send a follow-up. If denied, do not retry automatically.",
+        "Request and run one known host-configured action by name. The call waits for the user to approve or deny in Secrets. Approval automatically runs only this action and returns its result here. Continue from that result; do not list approvals, run the action again, or ask the user to send a follow-up. If denied or cancelled, do not retry automatically.",
       input: z.object({ action: actionName }).strict(),
       execute: ({ action }, { agent, signal }) =>
         answer(() => approvals.request(agent.id, action, signal)),

@@ -304,15 +304,18 @@ export class BitwardenActions {
     );
   }
 
-  eligible(selection: Selection) {
+  eligible(selection: Selection, ...signals: AbortSignal[]) {
     const revision = this.revision;
-    return this.withConfig(async (config, signal) => {
-      const action = this.action(config, selection);
-      const metadata = await this.metadata(config, signal);
-      if (!credentialIds(action).every((id) => metadata.has(id))) throw new Error(unavailable);
-      if (this.saving || this.revision !== revision) throw new Error(unavailable);
-      return fingerprint(config, action, revision);
-    });
+    return this.withConfig(
+      async (config, signal) => {
+        const action = this.action(config, selection);
+        const metadata = await this.metadata(config, signal);
+        if (!credentialIds(action).every((id) => metadata.has(id))) throw new Error(unavailable);
+        if (this.saving || this.revision !== revision) throw new Error(unavailable);
+        return fingerprint(config, action, revision);
+      },
+      ...signals,
+    );
   }
 
   private action(config: Config, selection: Selection) {

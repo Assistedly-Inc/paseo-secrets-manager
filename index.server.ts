@@ -10,10 +10,11 @@ import {
   listApprovals,
   listSecrets,
   revoke,
+  revokeAll,
   saveMachineToken,
 } from "./shared/contracts.js";
 import { Approvals } from "./server/approvals.js";
-import { BitwardenActions, unavailable } from "./server/bitwarden.js";
+import { BitwardenActions } from "./server/bitwarden.js";
 import { bitwardenAgentTools } from "./server/bitwarden-tools.js";
 import { loginWithOneCli, providers } from "./server/onecli.js";
 import { resolveStateDirectory } from "./server/state-directory.js";
@@ -45,21 +46,20 @@ const contribute: PluginServerContribution = (server) => {
   server.handle(denyRequest, ({ agentId, requestId }) => ({
     denied: approvals.deny(agentId, requestId),
   }));
-  server.handle(approve, async ({ agentId, revision, requestId, ...selection }, { paseo }) => {
-    const credentialRevision = actions.credentialRevision;
-    const target = await actions.eligible(selection);
-    if (target !== revision) throw new Error(unavailable);
-    const agent = paseo.agents.ref(agentId);
-    await agent.refresh();
-    if (!agent.cwd || agent.archivedAt || actions.credentialRevision !== credentialRevision)
-      throw new Error(unavailable);
-    return requestId
-      ? approvals.approveRequest(agentId, requestId, selection, target)
-      : approvals.add(agentId, selection, target);
-  });
+  server.handle(approve, ({ agentId, revision, requestId, ...selection }, { paseo }) =>
+    approvals.approve(agentId, selection, revision, requestId, async () => {
+      const agent = paseo.agents.ref(agentId);
+      await agent.refresh();
+      return Boolean(agent.cwd && !agent.archivedAt);
+    }),
+  );
   server.handle(revoke, ({ agentId, ...selection }) => ({
     revoked: approvals.revoke(agentId, selection),
   }));
+  server.handle(revokeAll, ({ agentId }) => {
+    approvals.revokeAgent(agentId);
+    return {};
+  });
   server.addHook("agent.archive.after", async ({ agent }) => {
     approvals.revokeAgent(agent.id);
   });
