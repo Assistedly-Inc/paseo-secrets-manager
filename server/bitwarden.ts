@@ -215,6 +215,22 @@ export class BitwardenActions {
       .sort((a, b) => a.name.localeCompare(b.name) || a.secretId.localeCompare(b.secretId));
   }
 
+  /** Verify the connection without listing secrets or returning Bitwarden metadata. */
+  connectionStatus() {
+    const revision = this.revision;
+    return this.withConfig(async (config, signal) => {
+      const token = await this.tokens.read(signal);
+      if (token) {
+        z.array(z.object({ id: z.uuid() })).parse(
+          await this.cli(config, ["project", "list"], signal, 1024 * 1024, token),
+        );
+      }
+      check(signal);
+      if (this.saving || this.revision !== revision) throw new Error(unavailable);
+      return { connected: Boolean(token) };
+    });
+  }
+
   /** Metadata for the settings screen, not an agent approval. */
   secrets() {
     const revision = this.revision;

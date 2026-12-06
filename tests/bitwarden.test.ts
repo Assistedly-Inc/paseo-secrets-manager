@@ -32,7 +32,7 @@ async function fixture(
   await writeFile(
     cli,
     `#!/bin/sh
-[ "$1" = secret ] || exit 1
+[ "$1" = secret ] || { [ "$1" = project ] && [ "$2" = list ]; } || exit 1
 case "$BWS_ACCESS_TOKEN" in
   '${fakeMachineToken}'|'${newToken}') ;;
   *) exit 1 ;;
@@ -44,6 +44,7 @@ case "$2" in
 esac
 /usr/bin/grep -Fxq 'server_base = "${expectedOrigin}"' "$config" || exit 1
 /usr/bin/grep -Fxq 'state_opt_out = "true"' "$config" || exit 1
+[ "$1" != project ] || { printf '%s' '[]'; exit 0; }
 if [ "$2" = list ]; then
   printf '%s' '${JSON.stringify([{ id: secretId, key: "Service health", value: fakeServiceToken }, ...(basic ? [{ id: usernameId, key: "Login" }] : [])])}'
   exit 0
@@ -549,4 +550,13 @@ test("an unsupported action does not block connecting or approving a valid neigh
   approvals.add("chat-a", choice, await actions.eligible(choice));
   await expect(approvals.run("chat-a", choice, signal)).resolves.toEqual({ status: 200 });
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+test("connection status verifies the saved token without returning metadata", async () => {
+  const { actions, token } = await fixture();
+  await expect(actions.connectionStatus()).resolves.toEqual({ connected: true });
+  token.value = "";
+  await expect(actions.connectionStatus()).resolves.toEqual({ connected: false });
+  token.value = "invalid-fixture-token";
+  await expect(actions.connectionStatus()).rejects.toThrow("Bitwarden operation unavailable");
 });

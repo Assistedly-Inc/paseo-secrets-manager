@@ -44,6 +44,11 @@ export const catalog = defineRpc({
     ),
   }),
 });
+export const connectionStatus = defineRpc({
+  name: "bitwarden.connection.status",
+  input: z.object({}).strict(),
+  output: z.object({ connected: z.boolean() }).strict(),
+});
 export const listSecrets = defineRpc({
   name: "bitwarden.secrets.list",
   input: z.object({}).strict(),

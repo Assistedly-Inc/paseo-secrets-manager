@@ -4,6 +4,7 @@ import {
   approve,
   beginMachineToken,
   catalog,
+  connectionStatus,
   dismissRequest,
   listApprovals,
   listSecrets,
@@ -29,6 +30,7 @@ const contribute: PluginServerContribution = (server) => {
       actions.saveToken(token, () => approvals.clear()),
     ),
   );
+  server.handle(connectionStatus, () => actions.connectionStatus());
   server.handle(catalog, () => actions.catalog());
   server.handle(listSecrets, () => actions.secrets());
   server.handle(listApprovals, ({ agentId }) => approvals.list(agentId));

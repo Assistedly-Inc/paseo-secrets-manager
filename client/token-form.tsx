@@ -7,6 +7,7 @@ import { Button, Text, type TextInput as NativeTextInput, View } from "react-nat
 import type { z } from "zod";
 import { beginMachineToken, saveMachineToken } from "../shared/contracts.js";
 import { sealBytes } from "../shared/sealing.js";
+import { setConnectionStatus } from "./connection-status.js";
 
 const tokenPrompt = "Enter Bitwarden Secrets Access Token";
 
@@ -14,11 +15,13 @@ type SavedSecrets = z.output<typeof saveMachineToken.output>["secrets"];
 
 export function MachineTokenForm({
   theme,
+  host,
   onConnected,
   disabled,
   onCancel,
 }: {
   theme: PluginHostProps["theme"];
+  host: PluginHostProps["host"];
   onConnected(secrets: SavedSecrets): void;
   disabled?: boolean;
   onCancel?: () => void;
@@ -60,6 +63,7 @@ export function MachineTokenForm({
       saving.current = false;
       setBusy(false);
     }
+    setConnectionStatus(host.id, true);
     onConnected(saved);
   }
 

@@ -1,4 +1,5 @@
 import type { PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
+import { SecretsKeyIcon } from "./client/connection-icon.js";
 import { BitwardenSettings } from "./client/connect.js";
 import { BitwardenMention } from "./client/mention.js";
 import { BitwardenPicker } from "./client/picker.js";
@@ -36,7 +37,7 @@ export default function contribute(client: PluginClientContext) {
         button: {
           title: "Secrets",
           label: "Secrets",
-          icon: "KeyRound",
+          icon: SecretsKeyIcon,
           behavior: { kind: "popover", Content: BitwardenPicker },
         },
       }),

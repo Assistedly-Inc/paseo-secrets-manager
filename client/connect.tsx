@@ -12,7 +12,7 @@ type Secrets = NonNullable<z.output<typeof listSecrets.output>["secrets"]>;
 const shown = 50;
 
 /** Connect screen: paste the machine token once, then pick from the secrets it can see. */
-export function BitwardenSettings({ theme }: PluginSurfaceProps) {
+export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
   const list = useRpc(listSecrets);
   const [secrets, setSecrets] = useState<Secrets | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -79,6 +79,7 @@ export function BitwardenSettings({ theme }: PluginSurfaceProps) {
             here.
           </Text>
           <MachineTokenForm
+            host={host}
             theme={theme}
             disabled={busy}
             onConnected={onConnected}

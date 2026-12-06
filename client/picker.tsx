@@ -65,7 +65,7 @@ export function BitwardenPicker(props: PluginButtonContentProps) {
   ) : null;
 }
 
-function Picker({ agentId, theme, layout }: PluginButtonContentProps & { agentId: string }) {
+function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { agentId: string }) {
   const load = useRpc(catalog);
   const list = useRpc(listApprovals);
   const grant = useRpc(approve);
@@ -171,6 +171,7 @@ function Picker({ agentId, theme, layout }: PluginButtonContentProps & { agentId
       ) : (
         <Connection
           theme={theme}
+          host={host}
           refreshing={refreshing}
           loadError={loadError}
           onRetry={refreshSecrets}
@@ -276,12 +277,14 @@ function ActionRow({
 
 function Connection({
   theme,
+  host,
   refreshing,
   loadError,
   onRetry,
   onConnected,
 }: {
   theme: PluginButtonContentProps["theme"];
+  host: PluginButtonContentProps["host"];
   refreshing: boolean;
   loadError: boolean;
   onRetry(): void;
@@ -297,7 +300,7 @@ function Connection({
           <Button title="Retry saved token" onPress={onRetry} />
         </>
       )}
-      <MachineTokenForm theme={theme} onConnected={onConnected} />
+      <MachineTokenForm theme={theme} host={host} onConnected={onConnected} />
     </View>
   );
 }
