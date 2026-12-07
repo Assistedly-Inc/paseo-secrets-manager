@@ -102,6 +102,10 @@ export class BitwardenActions {
     this.lifetime.abort();
   }
 
+  invalidateCredentials() {
+    this.revision++;
+  }
+
   private async withConfig<T>(
     operation: (config: Config, signal: AbortSignal) => Promise<T>,
     ...signals: AbortSignal[]
@@ -181,19 +185,22 @@ export class BitwardenActions {
     return new Map(rows.map(({ id, key }) => [id, key.slice(0, 256)]));
   }
 
-  async saveToken(token: string, onSaved: () => void) {
+  async saveToken(token: string, onSaved: () => void, ...signals: AbortSignal[]) {
     if (this.saving) throw new Error(unavailable);
     this.saving = true;
     try {
-      return await this.withConfig(async (config, signal) => {
-        const metadata = await this.metadata(config, signal, token);
-        check(signal);
-        // Do not apply the validation deadline to an OS write already in progress.
-        await this.tokens.save(token, this.lifetime.signal);
-        this.revision++;
-        onSaved();
-        return { accessible: metadata.size, secrets: this.secretRows(config, metadata) };
-      });
+      return await this.withConfig(
+        async (config, signal) => {
+          const metadata = await this.metadata(config, signal, token);
+          check(signal);
+          await this.tokens.save(token, signal);
+          check(signal);
+          this.revision++;
+          onSaved();
+          return { accessible: metadata.size, secrets: this.secretRows(config, metadata) };
+        },
+        ...signals,
+      );
     } finally {
       this.saving = false;
     }

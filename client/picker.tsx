@@ -164,6 +164,7 @@ function Picker({ agentId, theme, layout, host }: PluginButtonContentProps & { a
             Search your {result.accessible} secrets by name. Filter to find more.
           </Text>
           <TextInput
+            autoFocus
             accessibilityLabel="Search secrets by name"
             placeholder="Search by name"
             placeholderTextColor={theme.colors.foregroundMuted}

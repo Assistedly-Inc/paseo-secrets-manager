@@ -17,25 +17,38 @@ import { BitwardenActions, unavailable } from "./server/bitwarden.js";
 import { bitwardenAgentTools } from "./server/bitwarden-tools.js";
 import { loginWithOneCli, providers } from "./server/onecli.js";
 import { resolveStateDirectory } from "./server/state-directory.js";
-import { keyringStore } from "./server/token-store.js";
+import { ClientSessions, SessionToken } from "./server/session-token.js";
 import { TokenSubmissions } from "./server/token-submissions.js";
 
 const contribute: PluginServerContribution = (server) => {
   const directory = resolveStateDirectory();
-  const actions = new BitwardenActions(directory, keyringStore(directory));
+  const tokenStore = new SessionToken();
+  const actions = new BitwardenActions(directory, tokenStore);
   const submissions = new TokenSubmissions();
   const approvals = new Approvals(actions);
-  server.handle(beginMachineToken, () => submissions.begin());
-  server.handle(saveMachineToken, ({ ticketId, envelope }) =>
-    submissions.complete(ticketId, envelope, (token) =>
-      actions.saveToken(token, () => approvals.clear()),
-    ),
-  );
+  const sessions = new ClientSessions(() => {
+    tokenStore.clear();
+    actions.invalidateCredentials();
+    submissions.clear();
+    approvals.clear();
+  });
+  server.handle(beginMachineToken, () => {
+    if (!sessions.signal) throw new Error(unavailable);
+    return submissions.begin();
+  });
+  server.handle(saveMachineToken, ({ ticketId, envelope }) => {
+    const signal = sessions.signal;
+    if (!signal) throw new Error(unavailable);
+    return submissions.complete(ticketId, envelope, (token) =>
+      actions.saveToken(token, () => approvals.clear(), signal),
+    );
+  });
   server.handle(connectionStatus, () => actions.connectionStatus());
   server.handle(catalog, () => actions.catalog());
   server.handle(listSecrets, () => actions.secrets());
   server.handle(listApprovals, ({ agentId }) => approvals.list(agentId));
   server.handle(pendingRequests, (_, { push, signal }) => {
+    sessions.watch(signal);
     const stop = approvals.subscribe(() => {
       void push(approvals.pendingAgents()).catch(() => undefined);
     });
@@ -46,12 +59,19 @@ const contribute: PluginServerContribution = (server) => {
     denied: approvals.deny(agentId, requestId),
   }));
   server.handle(approve, async ({ agentId, revision, requestId, ...selection }, { paseo }) => {
+    const signal = sessions.signal;
+    if (!signal) throw new Error(unavailable);
     const credentialRevision = actions.credentialRevision;
     const target = await actions.eligible(selection);
     if (target !== revision) throw new Error(unavailable);
     const agent = paseo.agents.ref(agentId);
     await agent.refresh();
-    if (!agent.cwd || agent.archivedAt || actions.credentialRevision !== credentialRevision)
+    if (
+      signal.aborted ||
+      !agent.cwd ||
+      agent.archivedAt ||
+      actions.credentialRevision !== credentialRevision
+    )
       throw new Error(unavailable);
     return requestId
       ? approvals.approveRequest(agentId, requestId, selection, target)
@@ -93,6 +113,7 @@ const contribute: PluginServerContribution = (server) => {
     submissions.close();
     approvals.close();
     actions.close();
+    tokenStore.clear();
   };
 };
 

@@ -43,7 +43,7 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
       setSecrets(null);
       setSelected(null);
       setReplacing(false);
-      setMessage("Could not load secrets. Retry with the saved token before replacing it.");
+      setMessage("Could not load secrets for this session.");
     } finally {
       setBusy(false);
     }
@@ -74,10 +74,6 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
     <View style={{ gap: 12 }}>
       {showForm ? (
         <View style={card}>
-          <Text style={muted}>
-            Paste a read-only Secrets Manager machine-account token. A saved token is never shown
-            here.
-          </Text>
           <MachineTokenForm
             host={host}
             theme={theme}
@@ -86,7 +82,7 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
             onCancel={replacing ? () => setReplacing(false) : undefined}
           />
           {!connected && message ? (
-            <Button title="Retry saved token" disabled={busy} onPress={() => void refresh()} />
+            <Button title="Retry connection" disabled={busy} onPress={() => void refresh()} />
           ) : null}
         </View>
       ) : (
