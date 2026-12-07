@@ -5,11 +5,12 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 
-export const providers = z.enum(["gmail", "github"]);
-const consent = {
-  gmail: { origin: "https://accounts.google.com", path: /^\/o\/oauth2\/(?:v2\/)?auth$/ },
-  github: { origin: "https://github.com", path: /^\/login\/oauth\/authorize$/ },
+import type { LoginProvider } from "../shared/services.js";
+const googleConsent = {
+  origin: "https://accounts.google.com",
+  path: /^\/o\/oauth2\/(?:v2\/)?auth$/,
 };
+const githubConsent = { origin: "https://github.com", path: /^\/login\/oauth\/authorize$/ };
 const configuration = z.object({
   url: z.url(),
   apiKey: z.string().min(1),
@@ -42,9 +43,9 @@ async function openBrowser(url: string, signal: AbortSignal) {
   await run("/usr/bin/open", [url], { signal, timeout: 5000 });
 }
 
-function consentUrl(provider: z.output<typeof providers>, location: string | null) {
+function consentUrl(provider: LoginProvider, location: string | null) {
   const url = new URL(location ?? "");
-  const expected = consent[provider];
+  const expected = provider === "github" ? githubConsent : googleConsent;
   if (
     url.origin !== expected.origin ||
     !expected.path.test(url.pathname) ||
@@ -58,11 +59,11 @@ function consentUrl(provider: z.output<typeof providers>, location: string | nul
 
 export async function loginWithOneCli(
   directory: string,
-  provider: z.output<typeof providers>,
+  provider: LoginProvider,
   signal: AbortSignal,
   request = fetch,
   launch = openBrowser,
-) {
+): Promise<"already_connected" | "consent_opened"> {
   const settings = await readConfiguration(directory);
   const base = new URL(settings.url);
   if (

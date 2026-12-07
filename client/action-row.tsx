@@ -1,0 +1,146 @@
+/* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
+import { useState } from "react";
+import type { z } from "zod";
+import { Pressable, Text, View } from "react-native";
+import type { catalog } from "../shared/contracts.js";
+import { actionDescription, actionTitle } from "./action-copy.js";
+import { SecretNameLink } from "./secret-name-link.js";
+
+export interface TextColor {
+  color: string;
+}
+
+export function ActionRow({
+  entry,
+  requested,
+  requestedQuery,
+  foreground,
+  muted,
+  green,
+  disabled,
+  onApprove,
+  linkColor,
+  credentialNames,
+  onAddName,
+}: {
+  entry: z.output<typeof catalog.output>["entries"][number];
+  requested?: boolean;
+  requestedQuery?: string;
+  foreground: TextColor;
+  muted: TextColor;
+  green: string;
+  disabled: boolean;
+  onApprove(): void;
+  linkColor: string;
+  credentialNames: ReadonlyMap<string, string>;
+  onAddName(name: string): void;
+}) {
+  const [details, setDetails] = useState(false);
+  const basic = entry.auth === "basic" || entry.auth === "dataforseo-keyword-overview";
+  const primaryLabel = basic ? "Password:" : "Primary credential:";
+  const secondaryLabel = basic ? "Login:" : "Secondary credential:";
+  const query = requestedQuery ?? entry.query;
+  const canApprove = !entry.queryFromRequest || Boolean(requested && requestedQuery);
+  return (
+    <View style={{ gap: 4 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 6 }}>
+        {requested && <Text style={{ color: green, fontWeight: "600" }}>Requested:</Text>}
+        <SecretNameLink
+          name={entry.name}
+          color={linkColor}
+          disabled={disabled}
+          onAddName={onAddName}
+        />
+      </View>
+      <Text style={foreground}>
+        {entry.action} · {actionTitle(entry)}
+      </Text>
+      <Text style={muted}>{actionDescription(entry)}</Text>
+      <Text selectable style={foreground}>
+        {entry.method} {entry.url}
+      </Text>
+      {entry.binding && <Text style={foreground}>Worker binding: {entry.binding}</Text>}
+      {entry.keywords && (
+        <Text style={foreground}>U.S. English keywords: {entry.keywords.join(", ")}</Text>
+      )}
+      {query && (
+        <Text selectable style={foreground}>
+          {requestedQuery ? "Search to send to Firecrawl:" : "Configured search:"} {query}
+        </Text>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: details }}
+        onPress={() => setDetails(!details)}
+        style={{ minHeight: 32, justifyContent: "center" }}
+      >
+        <Text style={foreground}>{details ? "Hide action details" : "View action details"}</Text>
+      </Pressable>
+      {details && (
+        <View style={{ gap: 4 }}>
+          <Text selectable style={foreground}>
+            Authentication: {entry.auth}
+          </Text>
+          {entry.credentialIds.map((id, index) => (
+            <View
+              key={id}
+              style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 6 }}
+            >
+              <Text style={foreground}>{index === 0 ? primaryLabel : secondaryLabel}</Text>
+              <SecretNameLink
+                name={index === 0 ? entry.name : (credentialNames.get(id) ?? "")}
+                color={linkColor}
+                disabled={disabled}
+                onAddName={onAddName}
+              />
+            </View>
+          ))}
+        </View>
+      )}
+      {canApprove ? (
+        <ApprovalButton
+          color={green}
+          title={requested ? "Approve once" : "Turn on for one use"}
+          disabled={disabled}
+          onPress={onApprove}
+        />
+      ) : (
+        <Text style={muted}>Ask the agent to propose a search query for approval.</Text>
+      )}
+    </View>
+  );
+}
+
+function ApprovalButton({
+  title,
+  color,
+  disabled,
+  onPress,
+}: {
+  title: string;
+  color: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: 44,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderColor: color,
+        borderWidth: 1,
+        borderRadius: 8,
+        opacity: Math.min(disabled ? 0.5 : 1, pressed ? 0.75 : 1),
+      })}
+    >
+      <Text style={{ color, textAlign: "center", fontWeight: "600" }}>{title}</Text>
+    </Pressable>
+  );
+}

@@ -1,19 +1,13 @@
+import { serviceNameForUrl } from "../shared/service-name.js";
+
 interface ActionSummary {
   url: string;
   auth: string;
   method: string;
 }
 
-const services: ReadonlyMap<string, string> = new Map([
-  ["api.firecrawl.dev", "Firecrawl"],
-  ["api.cloudflare.com", "Cloudflare"],
-  ["api.github.com", "GitHub"],
-  ["api.dataforseo.com", "DataForSEO"],
-]);
-
 export function actionTitle({ url }: ActionSummary) {
-  const host = new URL(url).hostname;
-  return services.get(host) ?? (host.endsWith(".googleapis.com") ? "Google" : host);
+  return serviceNameForUrl(url);
 }
 
 export function actionDescription(entry: ActionSummary) {

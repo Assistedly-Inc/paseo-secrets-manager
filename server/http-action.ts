@@ -1,16 +1,21 @@
 import { z } from "zod";
+import { firecrawlQuery, type ActionInputs } from "../shared/action-inputs.js";
 import { secretId } from "../shared/contracts.js";
 
-import {
-  firecrawlQuery,
-  firecrawlResultLimit,
-  firecrawlSearchUrl,
-  summarizeSearch,
-} from "./firecrawl-search.js";
+import { firecrawlResultLimit, firecrawlSearchUrl, summarizeSearch } from "./firecrawl-search.js";
 
-const authSchema = z.discriminatedUnion("type", [
+import {
+  keywordOverviewRequest,
+  keywordOverviewUrl,
+  summarizeKeywordOverview,
+} from "./keyword-research.js";
+
+const authSchema = z.union([
   z.object({ type: z.literal("bearer") }).strict(),
-  z.object({ type: z.literal("firecrawl-search"), query: firecrawlQuery }).strict(),
+  z.union([
+    z.object({ type: z.literal("firecrawl-search"), query: firecrawlQuery }).strict(),
+    z.object({ type: z.literal("firecrawl-search"), queryFromRequest: z.literal(true) }).strict(),
+  ]),
   z
     .object({
       type: z.literal("cloudflare-worker-secret"),
@@ -18,6 +23,7 @@ const authSchema = z.discriminatedUnion("type", [
       binding: z.string().regex(/^[A-Z_][A-Z0-9_]{0,127}$/),
     })
     .strict(),
+  z.object({ type: z.literal("dataforseo-keyword-overview"), usernameSecretId: secretId }).strict(),
   z.object({ type: z.literal("basic"), usernameSecretId: secretId }).strict(),
   z
     .object({
@@ -29,6 +35,14 @@ const authSchema = z.discriminatedUnion("type", [
     })
     .strict(),
 ]);
+const label = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value));
+
 export const actionSchema = z
   .object({
     secretId,
@@ -39,9 +53,24 @@ export const actionSchema = z
     method: z.enum(["GET", "HEAD", "POST", "PUT"]).default("HEAD"),
     auth: authSchema.default({ type: "bearer" }),
     body: z.json().optional(),
+    aliases: z.array(label(96)).max(12).optional(),
+    description: label(240).optional(),
   })
   .strict()
   .superRefine((action, ctx) => {
+    if (action.auth.type === "dataforseo-keyword-overview") {
+      if (
+        action.method !== "POST" ||
+        action.url !== keywordOverviewUrl ||
+        action.body !== undefined ||
+        action.auth.usernameSecretId === action.secretId
+      )
+        ctx.addIssue({
+          code: "custom",
+          message: "Invalid DataForSEO keyword overview configuration",
+        });
+      return;
+    }
     if (action.auth.type === "firecrawl-search") {
       if (
         action.method !== "POST" ||
@@ -77,12 +106,36 @@ export type Action = z.output<typeof actionSchema>;
 export function credentialIds(action: Action) {
   if (action.auth.type === "cloudflare-worker-secret")
     return [action.secretId, action.auth.tokenSecretId];
-  return action.auth.type === "basic"
+  return action.auth.type === "basic" || action.auth.type === "dataforseo-keyword-overview"
     ? [action.secretId, action.auth.usernameSecretId]
     : [action.secretId];
 }
 
-export async function makeRequest(action: Action, read: (id: string) => Promise<string>) {
+export function requiresQuery(action: Action) {
+  return action.auth.type === "firecrawl-search" && "queryFromRequest" in action.auth;
+}
+
+export class ActionInputError extends Error {}
+
+export function validateInputs(action: Action, inputs?: ActionInputs): ActionInputs | undefined {
+  if (requiresQuery(action)) {
+    const result = firecrawlQuery.safeParse(inputs?.query);
+    if (!result.success)
+      throw new ActionInputError(
+        "This action requires a search query of 1–500 characters with no control characters.",
+      );
+    return { query: result.data };
+  }
+  if (inputs !== undefined)
+    throw new ActionInputError("This action does not accept a custom query.");
+}
+
+export async function makeRequest(
+  action: Action,
+  read: (id: string) => Promise<string>,
+  inputs?: ActionInputs,
+) {
+  const validated = validateInputs(action, inputs);
   const value = await read(action.secretId);
   const headers: Record<string, string> = {};
   switch (action.auth.type) {
@@ -92,7 +145,7 @@ export async function makeRequest(action: Action, read: (id: string) => Promise<
         method: action.method,
         headers: { Authorization: `Bearer ${value}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          query: action.auth.query,
+          query: "query" in action.auth ? action.auth.query : validated?.query,
           limit: firecrawlResultLimit,
           sources: ["web"],
         }),
@@ -110,10 +163,15 @@ export async function makeRequest(action: Action, read: (id: string) => Promise<
       if (!/^[\x21-\x7e]+$/.test(value)) throw new Error("Invalid bearer token");
       headers.Authorization = `Bearer ${value}`;
       break;
+    case "dataforseo-keyword-overview":
     case "basic": {
       const username = await read(action.auth.usernameSecretId);
       if (username.includes(":")) throw new Error("Invalid Basic username");
       headers.Authorization = `Basic ${Buffer.from(`${username}:${value}`, "utf8").toString("base64")}`;
+      if (action.auth.type === "dataforseo-keyword-overview") {
+        headers["Content-Type"] = "application/json";
+        return { method: action.method, headers, body: keywordOverviewRequest() };
+      }
       break;
     }
     case "api-key":
@@ -130,7 +188,12 @@ export async function makeRequest(action: Action, read: (id: string) => Promise<
   };
 }
 
-export async function summarizeResponse(response: Response, searchCredential?: string) {
+export async function summarizeResponse(
+  response: Response,
+  action: Action,
+  searchCredential?: string,
+) {
+  if (action.auth.type === "dataforseo-keyword-overview") return summarizeKeywordOverview(response);
   if (searchCredential !== undefined) return summarizeSearch(response, searchCredential);
   await response.body?.cancel();
   return { status: response.status };

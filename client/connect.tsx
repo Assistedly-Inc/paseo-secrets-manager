@@ -6,10 +6,21 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { listSecrets } from "../shared/contracts.js";
-import { MachineTokenForm } from "./token-form.js";
+import { loginProvider, serviceNames } from "../shared/services.js";
+import { MachineTokenDialog } from "./token-form.js";
 
 type Secrets = NonNullable<z.output<typeof listSecrets.output>["secrets"]>;
 const shown = 50;
+
+function secretHint(provider: ReturnType<typeof loginProvider>, actions: readonly string[]) {
+  if (provider) return `Authenticate ${serviceNames[provider]} from Secrets in a chat`;
+  return actions.length === 0 ? "" : `used by ${actions.join(", ")}`;
+}
+
+function selectionHint(choice: { name: string; actions: readonly string[] }) {
+  if (loginProvider(choice.name)) return ". Open Secrets in a chat to authenticate.";
+  return choice.actions.length === 0 ? "" : ". Approve it from the Secrets pill in a chat.";
+}
 
 /** Connect screen: paste the machine token once, then pick from the secrets it can see. */
 export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
@@ -20,7 +31,7 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
   const [limit, setLimit] = useState(shown);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
-  const [replacing, setReplacing] = useState(false);
+  const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
   const foreground = { color: theme.colors.foreground, fontSize: 14, lineHeight: 22 };
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 18 };
   const card = {
@@ -42,8 +53,7 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
     } catch {
       setSecrets(null);
       setSelected(null);
-      setReplacing(false);
-      setMessage("Could not load secrets. Retry with the saved token before replacing it.");
+      setMessage("Could not load secrets for this session.");
     } finally {
       setBusy(false);
     }
@@ -56,14 +66,13 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
   function onConnected(found: Secrets) {
     setSecrets(found);
     setSelected(null);
-    setReplacing(false);
+    setTokenDialogOpen(false);
     setQuery("");
     setLimit(shown);
     setMessage("");
   }
 
   const connected = secrets !== null;
-  const showForm = !connected || replacing;
   const filter = query.trim().toLowerCase();
   const matches = (secrets ?? []).filter(({ name, secretId }) =>
     `${name} ${secretId}`.toLowerCase().includes(filter),
@@ -72,21 +81,15 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
 
   return (
     <View style={{ gap: 12 }}>
-      {showForm ? (
+      {!connected ? (
         <View style={card}>
-          <Text style={muted}>
-            Paste a read-only Secrets Manager machine-account token. A saved token is never shown
-            here.
-          </Text>
-          <MachineTokenForm
-            host={host}
-            theme={theme}
+          <Button
+            title="Connect Bitwarden"
             disabled={busy}
-            onConnected={onConnected}
-            onCancel={replacing ? () => setReplacing(false) : undefined}
+            onPress={() => setTokenDialogOpen(true)}
           />
-          {!connected && message ? (
-            <Button title="Retry saved token" disabled={busy} onPress={() => void refresh()} />
+          {message ? (
+            <Button title="Retry connection" disabled={busy} onPress={() => void refresh()} />
           ) : null}
         </View>
       ) : (
@@ -96,12 +99,24 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
           </Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             <Button title="Refresh" disabled={busy} onPress={() => void refresh()} />
-            <Button title="Replace token" disabled={busy} onPress={() => setReplacing(true)} />
+            <Button
+              title="Replace token"
+              disabled={busy}
+              onPress={() => setTokenDialogOpen(true)}
+            />
           </View>
         </View>
       )}
       {busy ? <Text style={muted}>Working…</Text> : null}
-      {connected && !replacing ? (
+      {tokenDialogOpen && (
+        <MachineTokenDialog
+          host={host}
+          theme={theme}
+          onConnected={onConnected}
+          onClose={() => setTokenDialogOpen(false)}
+        />
+      )}
+      {connected ? (
         <View style={card}>
           <Text style={foreground}>Pick a secret</Text>
           {secrets.length === 0 ? (
@@ -134,6 +149,7 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
               {matches.length === 0 ? <Text style={muted}>No matching secrets.</Text> : null}
               {matches.slice(0, limit).map(({ secretId, name, actions }) => {
                 const active = secretId === selected;
+                const hint = secretHint(loginProvider(name), actions);
                 return (
                   <Pressable
                     key={secretId}
@@ -155,10 +171,8 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
                       {name}
                     </Text>
                     <Text style={muted}>
-                      …{secretId.slice(-8)} ·{" "}
-                      {actions.length === 0
-                        ? "no action configured"
-                        : `used by ${actions.join(", ")}`}
+                      …{secretId.slice(-8)}
+                      {hint && ` · ${hint}`}
                     </Text>
                   </Pressable>
                 );
@@ -169,9 +183,7 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
               {choice ? (
                 <Text accessibilityLiveRegion="polite" style={foreground}>
                   Selected: {choice.name}
-                  {choice.actions.length === 0
-                    ? ". Add an HTTPS action for it in actions.json to use it in a chat."
-                    : ". Approve it from the Secrets pill in a chat."}
+                  {selectionHint(choice)}
                 </Text>
               ) : null}
             </>

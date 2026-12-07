@@ -5,12 +5,18 @@ import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
+import type { ActionInputs } from "../shared/action-inputs.js";
+import { discoverActions, type DiscoveryInput } from "./action-discovery.js";
 import { actionName, secretId, type Selection } from "../shared/contracts.js";
+import { serviceNameForUrl } from "../shared/service-name.js";
+import { keywordOverviewKeywords, keywordOverviewRequest } from "./keyword-research.js";
 import type { TokenStore } from "./token-store.js";
 
 import {
   actionSchema,
   credentialIds,
+  requiresQuery,
+  validateInputs,
   makeRequest,
   summarizeResponse,
   type Action,
@@ -54,6 +60,8 @@ const secretSchema = z.object({
     .max(16384)
     .refine((value) => !/\p{Cc}/u.test(value)),
 });
+export class UnknownAction extends Error {}
+
 export const unavailable =
   "Bitwarden operation unavailable. Check the approval, host configuration, and Bitwarden access.";
 
@@ -76,9 +84,18 @@ function check(signal: AbortSignal) {
   if (signal.aborted) throw new Error(unavailable);
 }
 
-function fingerprint(config: Config, action: Action, revision: number) {
+function fingerprint(config: Config, action: Action, revision: number, inputs?: ActionInputs) {
   return createHash("sha256")
-    .update(JSON.stringify([config.cli, config.serverUrl, action, revision]))
+    .update(
+      JSON.stringify([
+        config.cli,
+        config.serverUrl,
+        action,
+        revision,
+        inputs ?? null,
+        ...(action.auth.type === "dataforseo-keyword-overview" ? [keywordOverviewRequest()] : []),
+      ]),
+    )
     .digest("hex");
 }
 
@@ -100,6 +117,10 @@ export class BitwardenActions {
 
   close() {
     this.lifetime.abort();
+  }
+
+  invalidateCredentials() {
+    this.revision++;
   }
 
   private async withConfig<T>(
@@ -126,8 +147,10 @@ export class BitwardenActions {
       );
       const config = parseConfig(contents);
       return await operation(config, controller.signal);
-    } catch {
+    } catch (error) {
+      if (error instanceof UnknownAction) throw error;
       // Never serialize CLI stderr, HTTP errors or validation issues involving credentials.
+      // oxlint-disable-next-line eslint/preserve-caught-error -- The cause can contain credentials.
       throw new Error(unavailable);
     } finally {
       clearTimeout(timer);
@@ -181,19 +204,22 @@ export class BitwardenActions {
     return new Map(rows.map(({ id, key }) => [id, key.slice(0, 256)]));
   }
 
-  async saveToken(token: string, onSaved: () => void) {
+  async saveToken(token: string, onSaved: () => void, ...signals: AbortSignal[]) {
     if (this.saving) throw new Error(unavailable);
     this.saving = true;
     try {
-      return await this.withConfig(async (config, signal) => {
-        const metadata = await this.metadata(config, signal, token);
-        check(signal);
-        // Do not apply the validation deadline to an OS write already in progress.
-        await this.tokens.save(token, this.lifetime.signal);
-        this.revision++;
-        onSaved();
-        return { accessible: metadata.size, secrets: this.secretRows(config, metadata) };
-      });
+      return await this.withConfig(
+        async (config, signal) => {
+          const metadata = await this.metadata(config, signal, token);
+          check(signal);
+          await this.tokens.save(token, signal);
+          check(signal);
+          this.revision++;
+          onSaved();
+          return { accessible: metadata.size, secrets: this.secretRows(config, metadata) };
+        },
+        ...signals,
+      );
     } finally {
       this.saving = false;
     }
@@ -274,7 +300,13 @@ export class BitwardenActions {
                 ...(target.auth.type === "cloudflare-worker-secret"
                   ? { binding: target.auth.binding }
                   : {}),
-                ...(target.auth.type === "firecrawl-search" ? { query: target.auth.query } : {}),
+                ...(target.auth.type === "firecrawl-search" && "query" in target.auth
+                  ? { query: target.auth.query }
+                  : {}),
+                ...(requiresQuery(target) ? { queryFromRequest: true as const } : {}),
+                ...(target.auth.type === "dataforseo-keyword-overview"
+                  ? { keywords: [...keywordOverviewKeywords] }
+                  : {}),
                 credentialIds: ids,
                 method,
                 revision: fingerprint(config, target, revision),
@@ -291,27 +323,55 @@ export class BitwardenActions {
     });
   }
 
+  findActions(input: DiscoveryInput, signal: AbortSignal) {
+    const revision = this.revision;
+    return this.withConfig(async (config, active) => {
+      const token = await this.tokens.read(active);
+      if (!token) return { status: "not_connected", matches: [], truncated: false };
+      const metadata = await this.metadata(config, active, token);
+      check(active);
+      if (this.saving || this.revision !== revision) throw new Error(unavailable);
+      const result = discoverActions(config.actions, metadata, input);
+      return { status: result.matches.length ? "matched" : "no_match", ...result };
+    }, signal);
+  }
+
   requestTarget(name: string, ...signals: AbortSignal[]) {
     const revision = this.revision;
     return this.withConfig(
       async (config, signal) => {
         check(signal);
         const target = Object.hasOwn(config.actions, name) && config.actions[name];
-        if (!target || this.saving || this.revision !== revision) throw new Error(unavailable);
-        return fingerprint(config, target, revision);
+        if (this.saving || this.revision !== revision) throw new Error(unavailable);
+        if (!target)
+          throw new UnknownAction(
+            "No configured action has that name. Use bitwarden_find_actions to find eligible actions by service or credential name.",
+          );
+        return {
+          selection: { action: name, secretId: target.secretId },
+          serviceName: serviceNameForUrl(target.url),
+          credentialIds: credentialIds(target),
+          revision: fingerprint(config, target, revision),
+          prepare: (inputs?: ActionInputs) => {
+            const validated = validateInputs(target, inputs);
+            return { inputs: validated, target: fingerprint(config, target, revision, validated) };
+          },
+        };
       },
       ...signals,
     );
   }
 
-  eligible(selection: Selection) {
+  eligible(selection: Selection, inputs?: ActionInputs, expectedRevision?: string) {
     const revision = this.revision;
     return this.withConfig(async (config, signal) => {
       const action = this.action(config, selection);
       const metadata = await this.metadata(config, signal);
       if (!credentialIds(action).every((id) => metadata.has(id))) throw new Error(unavailable);
       if (this.saving || this.revision !== revision) throw new Error(unavailable);
-      return fingerprint(config, action, revision);
+      if (expectedRevision && fingerprint(config, action, revision) !== expectedRevision)
+        throw new Error(unavailable);
+      return fingerprint(config, action, revision, validateInputs(action, inputs));
     });
   }
 
@@ -326,28 +386,36 @@ export class BitwardenActions {
     selection: Selection,
     approvedTarget: string,
     claimAttempt: () => boolean,
+    inputs: ActionInputs | undefined,
     ...signals: AbortSignal[]
   ) {
     const revision = this.revision;
     return this.withConfig(
       async (config, signal) => {
         const action = this.action(config, selection);
-        if (this.saving || fingerprint(config, action, revision) !== approvedTarget)
+        if (
+          this.saving ||
+          fingerprint(config, action, revision, validateInputs(action, inputs)) !== approvedTarget
+        )
           throw new Error(unavailable);
         let searchCredential: string | undefined;
-        const init = await makeRequest(action, async (id) => {
-          const secret = secretSchema.parse(
-            await this.cli(config, ["secret", "get", id], signal, 128 * 1024),
-          );
-          if (secret.id !== id) throw new Error(unavailable);
-          if (action.auth.type === "firecrawl-search") searchCredential = secret.value;
-          return secret.value;
-        });
+        const init = await makeRequest(
+          action,
+          async (id) => {
+            const secret = secretSchema.parse(
+              await this.cli(config, ["secret", "get", id], signal, 128 * 1024),
+            );
+            if (secret.id !== id) throw new Error(unavailable);
+            if (action.auth.type === "firecrawl-search") searchCredential = secret.value;
+            return secret.value;
+          },
+          inputs,
+        );
         if (this.saving || this.revision !== revision) throw new Error(unavailable);
         check(signal);
         if (!claimAttempt()) throw new Error(unavailable);
         const response = await this.fetchUrl(action.url, { ...init, redirect: "error", signal });
-        const result = await summarizeResponse(response, searchCredential);
+        const result = await summarizeResponse(response, action, searchCredential);
         check(signal);
         return result;
       },

@@ -1,31 +1,27 @@
 // Native controls use inline styles and handlers.
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
-import { useRpc, type PluginHostProps } from "@getpaseo/plugin/client";
-import { TextInput } from "@getpaseo/plugin/client/ui";
+import { openExternalUrl, useRpc, type PluginHostProps } from "@getpaseo/plugin/client";
+import { Modal, TextInput } from "@getpaseo/plugin/client/ui";
 import { useRef, useState } from "react";
-import { Button, Text, type TextInput as NativeTextInput, View } from "react-native";
+import { Button, Pressable, Text, type TextInput as NativeTextInput, View } from "react-native";
 import type { z } from "zod";
 import { beginMachineToken, saveMachineToken } from "../shared/contracts.js";
 import { sealBytes } from "../shared/sealing.js";
 import { setConnectionStatus } from "./connection-status.js";
 
+const secretsManagerUrl = "https://vault.bitwarden.com/#/sm";
 const tokenPrompt = "Enter Bitwarden Secrets Access Token";
 
 type SavedSecrets = z.output<typeof saveMachineToken.output>["secrets"];
 
-export function MachineTokenForm({
-  theme,
-  host,
-  onConnected,
-  disabled,
-  onCancel,
-}: {
+interface TokenDialogProps {
   theme: PluginHostProps["theme"];
   host: PluginHostProps["host"];
   onConnected(secrets: SavedSecrets): void;
-  disabled?: boolean;
-  onCancel?: () => void;
-}) {
+  onClose(): void;
+}
+
+export function MachineTokenDialog({ theme, host, onConnected, onClose }: TokenDialogProps) {
   const begin = useRpc(beginMachineToken);
   const save = useRpc(saveMachineToken);
   const input = useRef<NativeTextInput>(null);
@@ -34,7 +30,16 @@ export function MachineTokenForm({
   const [busy, setBusy] = useState(false);
   const [hasToken, setHasToken] = useState(false);
   const [error, setError] = useState(false);
-  const foreground = { color: theme.colors.foreground, fontSize: 14, lineHeight: 22 };
+  const [focused, setFocused] = useState(false);
+  const [linkError, setLinkError] = useState(false);
+  const { colors } = theme;
+  const goDisabled = busy || !hasToken;
+  const foreground = { color: colors.foreground, fontSize: 14, lineHeight: 22 };
+
+  function openMachineAccounts() {
+    setLinkError(false);
+    void openExternalUrl(secretsManagerUrl).catch(() => setLinkError(true));
+  }
 
   function clear() {
     value.current = "";
@@ -43,7 +48,7 @@ export function MachineTokenForm({
   }
 
   async function connect() {
-    if (disabled || saving.current || !value.current.trim()) return;
+    if (saving.current || !value.current.trim()) return;
     saving.current = true;
     const bytes = new TextEncoder().encode(value.current.trim());
     clear();
@@ -67,50 +72,112 @@ export function MachineTokenForm({
     onConnected(saved);
   }
 
+  function close() {
+    if (saving.current) return;
+    clear();
+    onClose();
+  }
+
   return (
-    <View style={{ gap: 8 }}>
-      <Text style={foreground}>{tokenPrompt}</Text>
-      <TextInput
-        ref={input}
-        accessibilityLabel={tokenPrompt}
-        returnKeyType="go"
-        onSubmitEditing={connect}
-        secureTextEntry
-        autoCorrect={false}
-        autoCapitalize="none"
-        autoComplete="off"
-        spellCheck={false}
-        maxLength={4096}
-        editable={!busy && !disabled}
-        onChangeText={(token) => {
-          value.current = token;
-          setHasToken(Boolean(token.trim()));
-        }}
-        style={[
-          foreground,
-          {
-            backgroundColor: theme.colors.surface2,
-            borderColor: theme.colors.border,
-            borderWidth: 1,
-            borderRadius: 8,
-            padding: 12,
-          },
-        ]}
-      />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        <Button
-          title={busy ? "Connecting…" : "Go"}
-          disabled={busy || disabled || !hasToken}
-          onPress={connect}
-        />
-        {onCancel ? <Button title="Cancel" disabled={busy || disabled} onPress={onCancel} /> : null}
-      </View>
-      {error ? (
-        <Text accessibilityLiveRegion="polite" style={foreground}>
-          Could not verify and save the token. Check the token, bws setup, and the host credential
-          store.
+    <Modal
+      title="Connect to Bitwarden"
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <Modal.Content>
+        <Text style={{ color: theme.colors.foregroundMuted }}>
+          Use a read-only Bitwarden Secrets Manager machine-account token. You’ll need to enter it
+          again in a new Paseo session.
         </Text>
-      ) : null}
-    </View>
+        <Pressable accessibilityRole="link" onPress={openMachineAccounts}>
+          <Text style={{ color: colors.accent, textDecorationLine: "underline" }}>
+            Click here to go to your Machine Accounts page
+          </Text>
+        </Pressable>
+        <Text style={{ color: colors.foregroundMuted }}>
+          In Bitwarden Secrets Manager, select Machine Accounts for your organization.
+        </Text>
+        {linkError && (
+          <Text accessibilityLiveRegion="polite" selectable style={foreground}>
+            Could not open Bitwarden. Open {secretsManagerUrl} in your browser.
+          </Text>
+        )}
+        <View style={{ gap: 8 }}>
+          <Text style={[foreground, { fontSize: 16, fontWeight: "600" }]}>{tokenPrompt}</Text>
+          <TextInput
+            ref={input}
+            accessibilityLabel={tokenPrompt}
+            placeholder="Paste access token"
+            placeholderTextColor={colors.foregroundMuted}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            returnKeyType="go"
+            onSubmitEditing={connect}
+            secureTextEntry
+            autoCorrect={false}
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={4096}
+            editable={!busy}
+            onChangeText={(token) => {
+              value.current = token;
+              setHasToken(Boolean(token.trim()));
+            }}
+            style={[
+              foreground,
+              {
+                backgroundColor: colors.surface2,
+                borderColor: focused ? colors.accent : colors.border,
+                borderWidth: 2,
+                borderRadius: 8,
+                minHeight: 52,
+                paddingHorizontal: 14,
+                paddingVertical: 12,
+                fontSize: 16,
+              },
+            ]}
+          />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: goDisabled, busy }}
+              disabled={goDisabled}
+              onPress={connect}
+              style={({ pressed }) => ({
+                alignItems: "center",
+                justifyContent: "center",
+                minWidth: 92,
+                minHeight: 44,
+                paddingHorizontal: 16,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: goDisabled ? colors.border : colors.accent,
+                backgroundColor: goDisabled ? colors.surface2 : colors.accent,
+                opacity: pressed ? 0.85 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  color: goDisabled ? colors.foregroundMuted : colors.accentForeground,
+                  fontSize: 16,
+                  fontWeight: "600",
+                }}
+              >
+                {busy ? "Connecting…" : "Go"}
+              </Text>
+            </Pressable>
+            <Button title="Cancel" disabled={busy} onPress={close} />
+          </View>
+          {error ? (
+            <Text accessibilityLiveRegion="polite" style={foreground}>
+              Could not connect. Check the token and the host’s bws setup.
+            </Text>
+          ) : null}
+        </View>
+      </Modal.Content>
+    </Modal>
   );
 }

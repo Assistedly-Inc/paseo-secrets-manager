@@ -7,7 +7,7 @@ import {
 } from "../shared/sealing.js";
 
 export const saveFailed =
-  "Could not save the machine access token. Check the token, bws configuration, and host credential store.";
+  "Could not save the machine access token. Check the token and the host’s bws configuration.";
 const ttl = 60_000;
 
 interface Pending {
@@ -68,8 +68,12 @@ export class TokenSubmissions {
     entry.secret.fill(0);
   }
 
+  clear() {
+    for (const id of this.pending.keys()) this.remove(id);
+  }
+
   close() {
     this.closed = true;
-    for (const id of this.pending.keys()) this.remove(id);
+    this.clear();
   }
 }

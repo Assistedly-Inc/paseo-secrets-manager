@@ -2,13 +2,6 @@ import { z } from "zod";
 
 export const firecrawlSearchUrl = "https://api.firecrawl.dev/v2/search";
 export const firecrawlResultLimit = 10;
-export const firecrawlQuery = z
-  .string()
-  .trim()
-  .min(1)
-  .max(500)
-  .refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value));
-
 const maxBytes = 128 * 1024;
 const responseSchema = z.object({
   success: z.literal(true),

@@ -1,22 +1,29 @@
 import { randomUUID } from "node:crypto";
+import type { ActionInputs } from "../shared/action-inputs.js";
 import type { Selection } from "../shared/contracts.js";
 import { unavailable, type BitwardenActions } from "./bitwarden.js";
 
 const lifetimeMs = 10 * 60_000;
+// Leave time to execute an approved action before Paseo's five-minute tool timeout.
+const approvalWaitMs = 4 * 60_000;
 const limit = 128;
 
 export class ApprovalRequired extends Error {
   constructor() {
     super(
-      "No usable approval for this action in this chat. Approve it in the Bitwarden composer picker.",
+      "No usable approval for this action in this chat. Use bitwarden_request_approval to request this action in the Secrets picker.",
     );
   }
 }
 
+export class CredentialMismatch extends Error {}
+
 interface PendingRequest {
   id: string;
-  action: string;
+  selection: Selection;
   revision: string;
+  target: string;
+  inputs?: ActionInputs;
   expiresAt: number;
   finish(decision: Decision): void;
 }
@@ -30,6 +37,7 @@ interface Grant {
   agentId: string;
   selection: Selection;
   target: string;
+  inputs?: ActionInputs;
   expiresAt: number;
   used: boolean;
   outcome?: "in-flight" | "no-result" | number;
@@ -66,9 +74,23 @@ export class Approvals {
     return JSON.stringify([agentId, secretId, action]);
   }
 
-  async request(agentId: string, action: string, signal: AbortSignal) {
+  findActions(input: Parameters<BitwardenActions["findActions"]>[0], signal: AbortSignal) {
+    return this.actions.findActions(input, signal);
+  }
+
+  async request(
+    agentId: string,
+    action: string,
+    signal: AbortSignal,
+    expectedId?: string,
+    inputs?: ActionInputs,
+  ) {
+    const deadline = Date.now() + approvalWaitMs;
     const generation = this.generation;
-    const revision = await this.actions.requestTarget(action, signal);
+    const { selection, credentialIds, revision, serviceName, prepare } =
+      await this.actions.requestTarget(action, signal);
+    if (expectedId !== undefined && !credentialIds.includes(expectedId))
+      throw new CredentialMismatch(`Record doesn't authenticate ${serviceName}.`);
     this.prune();
     if (
       this.closed ||
@@ -78,13 +100,24 @@ export class Approvals {
       this.requests.has(agentId)
     )
       throw new Error(unavailable);
-    const decision = await this.waitForDecision(agentId, action, revision, signal);
+    if (Date.now() >= deadline) return { action, status: "expired" as const };
+    const decision = await this.waitForDecision(
+      agentId,
+      { selection, revision, ...prepare(inputs) },
+      signal,
+      deadline,
+    );
     if (decision.status !== "approved") return { action, status: decision.status };
     const result = await this.runGrant(decision.grant, signal);
     return { ...result, action };
   }
 
-  private waitForDecision(agentId: string, action: string, revision: string, signal: AbortSignal) {
+  private waitForDecision(
+    agentId: string,
+    details: Pick<PendingRequest, "selection" | "revision" | "target" | "inputs">,
+    signal: AbortSignal,
+    expiresAt: number,
+  ) {
     let resolve!: (decision: Decision) => void;
     const promise = new Promise<Decision>((settle) => {
       resolve = settle;
@@ -100,12 +133,11 @@ export class Approvals {
     };
     const request = {
       id: randomUUID(),
-      action,
-      revision,
-      expiresAt: Date.now() + lifetimeMs,
+      ...details,
+      expiresAt,
       finish,
     };
-    const timer = setTimeout(() => finish({ status: "expired" }), lifetimeMs);
+    const timer = setTimeout(() => finish({ status: "expired" }), expiresAt - Date.now());
     timer.unref();
     this.requests.set(agentId, request);
     signal.addEventListener("abort", abort, { once: true });
@@ -127,22 +159,30 @@ export class Approvals {
     if (
       !request ||
       request.id !== id ||
-      request.action !== selection.action ||
-      request.revision !== target
+      request.selection.action !== selection.action ||
+      request.selection.secretId !== selection.secretId ||
+      request.target !== target
     )
       throw new Error(unavailable);
-    const grant = this.createGrant(agentId, selection, target, true);
+    const grant = this.createGrant(agentId, selection, target, true, request.inputs);
     request.finish({ status: "approved", grant });
     return { expiresAt: grant.expiresAt };
   }
 
   add(agentId: string, selection: Selection, target: string) {
     this.prune();
-    if (this.requests.get(agentId)?.action === selection.action) throw new Error(unavailable);
+    if (this.requests.get(agentId)?.selection.action === selection.action)
+      throw new Error(unavailable);
     return { expiresAt: this.createGrant(agentId, selection, target, false).expiresAt };
   }
 
-  private createGrant(agentId: string, selection: Selection, target: string, reserved: boolean) {
+  private createGrant(
+    agentId: string,
+    selection: Selection,
+    target: string,
+    reserved: boolean,
+    inputs?: ActionInputs,
+  ) {
     const key = this.key(agentId, selection);
     if (this.closed || (this.grants.size >= limit && !this.grants.has(key)))
       throw new Error(unavailable);
@@ -158,6 +198,7 @@ export class Approvals {
       agentId,
       selection,
       target,
+      inputs,
       expiresAt,
       used: false,
       reserved,
@@ -175,9 +216,10 @@ export class Approvals {
       request: pending
         ? {
             id: pending.id,
-            action: pending.action,
+            action: pending.selection.action,
             revision: pending.revision,
             expiresAt: pending.expiresAt,
+            ...(pending.inputs ? { inputs: { ...pending.inputs } } : {}),
           }
         : null,
       approvals: [...this.grants.values()]
@@ -199,7 +241,17 @@ export class Approvals {
   async run(agentId: string, selection: Selection, signal: AbortSignal) {
     this.prune();
     const grant = this.grants.get(this.key(agentId, selection));
-    if (!grant || grant.used || grant.reserved) throw new ApprovalRequired();
+    if (!grant) {
+      const target = await this.actions.requestTarget(selection.action, signal);
+      if (!target.credentialIds.includes(selection.secretId))
+        throw new CredentialMismatch(`Record doesn't authenticate ${target.serviceName}.`);
+      if (target.selection.secretId !== selection.secretId)
+        throw new CredentialMismatch(
+          "The supplied Bitwarden ID is a secondary credential, not the ID of a manual approval. Use bitwarden_request_approval with this action and ID to request both configured credentials together.",
+        );
+      throw new ApprovalRequired();
+    }
+    if (grant.used || grant.reserved) throw new ApprovalRequired();
     return this.runGrant(grant, signal);
   }
 
@@ -218,6 +270,7 @@ export class Approvals {
         grant.selection,
         grant.target,
         claimAttempt,
+        grant.inputs,
         signal,
         grant.controller.signal,
       );

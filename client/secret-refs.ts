@@ -5,10 +5,10 @@ export function trailingMention(prompt: string) {
   return { query: match[1], start: prompt.length - match[1].length - 1 };
 }
 
-export function replaceMention(prompt: string, expectedPrompt: string, secretId: string) {
-  if (prompt !== expectedPrompt) return null;
+export function replaceMention(prompt: string, expectedPrompt: string, name: string) {
+  if (prompt !== expectedPrompt || !name.trim()) return null;
   const mention = trailingMention(prompt);
-  return mention ? `${prompt.slice(0, mention.start)}${secretId} ` : null;
+  return mention ? `${prompt.slice(0, mention.start)}${name} ` : null;
 }
 
 export function matchingSecrets<T extends { secretId: string; name: string }>(
@@ -18,39 +18,64 @@ export function matchingSecrets<T extends { secretId: string; name: string }>(
   const search = query.trim().toLowerCase();
   return secrets.filter(
     ({ name, secretId }) =>
-      name.toLowerCase().includes(search) || secretId.toLowerCase().includes(search),
+      (name || "Unnamed secret").toLowerCase().includes(search) ||
+      secretId.toLowerCase().includes(search),
   );
 }
 
-/** Discover credentials without implying they can be approved or used. */
-export function unconfiguredSecretMatches<T extends { name: string; actions: readonly string[] }>(
-  secrets: readonly T[],
-  query: string,
+/** Browse accessible credentials by name; status and approval still belong to each fixed action. */
+export function secretStatus(
+  active: number,
+  available: number,
+  requested: boolean,
+  configured: boolean,
 ) {
-  const search = query.trim().toLowerCase();
-  if (!search) return [];
-  return secrets.filter(
-    ({ name, actions }) => actions.length === 0 && name.toLowerCase().includes(search),
-  );
+  const parts: string[] = [];
+  if (active === 1) parts.push("On for this chat");
+  if (active > 1) parts.push(`On for this chat (${active} actions)`);
+  if (available) parts.push(`${available} ready to turn on`);
+  if (requested) parts.push("Approval requested");
+  if (parts.length) return parts.join(" · ");
+  return configured ? "No actions ready to turn on" : null;
 }
 
-/** Search approvable entries by any attached secret's name. */
-export function approvableActions<
+export function secretButtonRows<
   T extends { action: string; secretId: string; credentialIds: readonly string[] },
+  S extends { secretId: string; name: string },
 >(
-  catalog: { entries: readonly T[]; secrets: readonly { secretId: string; name: string }[] },
-  approved: readonly { action: string; secretId: string }[],
+  catalog: { entries: readonly T[]; secrets: readonly S[] },
+  approvals: readonly { action: string; secretId: string; used?: boolean }[],
+  pendingAction: string | undefined,
   query: string,
 ) {
-  const search = query.trim().toLowerCase();
-  const matchingIds = new Set(
-    catalog.secrets
-      .filter(({ name }) => name.toLowerCase().includes(search))
-      .map(({ secretId }) => secretId),
-  );
-  return catalog.entries.filter(
-    ({ action, secretId, credentialIds }) =>
-      (!search || credentialIds.some((id) => matchingIds.has(id))) &&
-      !approved.some((entry) => entry.action === action && entry.secretId === secretId),
-  );
+  const entriesById = new Map<string, T[]>();
+  for (const entry of catalog.entries) {
+    for (const id of entry.credentialIds) {
+      const entries = entriesById.get(id) ?? [];
+      entries.push(entry);
+      entriesById.set(id, entries);
+    }
+  }
+  const approvalsByAction = new Map(approvals.map((approval) => [approval.action, approval]));
+  return matchingSecrets(catalog.secrets, query).map((secret) => {
+    const entries = entriesById.get(secret.secretId) ?? [];
+    const available: T[] = [];
+    const active: T[] = [];
+    let requested = false;
+    for (const entry of entries) {
+      const approval = approvalsByAction.get(entry.action);
+      const pending = entry.action === pendingAction;
+      if (pending) requested = true;
+      if (approval?.secretId === entry.secretId) {
+        if (!approval.used) active.push(entry);
+      } else if (!pending) {
+        available.push(entry);
+      }
+    }
+    return { secret, available, active, requested, configured: entries.length > 0 };
+  });
 }
+
+export type SecretRows<
+  T extends { action: string; secretId: string; credentialIds: readonly string[] },
+> = ReturnType<typeof secretButtonRows<T, { secretId: string; name: string }>>;

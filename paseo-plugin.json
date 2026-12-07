@@ -1,7 +1,13 @@
 {
   "id": "bitwarden",
-  "name": "Secrets Manager",
+  "name": "Paseo Secret Pass",
   "description": "Use host-approved Bitwarden Secrets Manager credentials without returning secret values.",
+  "icon": "assets/icon.png",
+  "media": [
+    "assets/machine-account-token.png",
+    "assets/connect-bitwarden.png",
+    "assets/find-service.png"
+  ],
   "requirements": {
     "paseo": ">=0.19.1"
   },
