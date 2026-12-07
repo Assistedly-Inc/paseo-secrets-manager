@@ -5,9 +5,15 @@ import { TextInput } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
-import { listSecrets } from "../shared/contracts.js";
+import { connectBitwarden, listSecrets } from "../shared/contracts.js";
 import { loginProvider, serviceNames } from "../shared/services.js";
-import { MachineTokenDialog } from "./token-form.js";
+import { setConnectionStatus } from "./connection-status.js";
+import {
+  connectOnHost,
+  connectionCheckFailed,
+  connectionSetupRequired,
+  connectionPrompt,
+} from "./connection-copy.js";
 
 type Secrets = NonNullable<z.output<typeof listSecrets.output>["secrets"]>;
 const shown = 50;
@@ -22,16 +28,17 @@ function selectionHint(choice: { name: string; actions: readonly string[] }) {
   return choice.actions.length === 0 ? "" : ". Approve it from the Secrets pill in a chat.";
 }
 
-/** Connect screen: paste the machine token once, then pick from the secrets it can see. */
+/** Verify the host connection and list the records it can see. */
 export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
   const list = useRpc(listSecrets);
+  const connect = useRpc(connectBitwarden);
+  const hostId = host.id;
   const [secrets, setSecrets] = useState<Secrets | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(shown);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
-  const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
   const foreground = { color: theme.colors.foreground, fontSize: 14, lineHeight: 22 };
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 18 };
   const card = {
@@ -43,34 +50,45 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
     gap: 12,
   };
 
-  const refresh = useCallback(async () => {
-    setBusy(true);
-    setMessage("");
-    try {
-      const { secrets: found } = await list({});
-      setSecrets(found);
-      setSelected((current) => (found?.some((row) => row.secretId === current) ? current : null));
-    } catch {
-      setSecrets(null);
-      setSelected(null);
-      setMessage("Could not load secrets for this session.");
-    } finally {
-      setBusy(false);
-    }
-  }, [list]);
+  const refresh = useCallback(
+    async (authenticate = false) => {
+      setBusy(true);
+      setMessage("");
+      try {
+        if (authenticate) {
+          const status = await connectOnHost(connect, () => setMessage(connectionPrompt));
+          if (status === "cancelled") {
+            setMessage("Bitwarden setup canceled. No token was saved.");
+            return;
+          }
+          if (status === "unavailable") throw new Error(connectionCheckFailed);
+          if (status === "setup_required") {
+            setConnectionStatus(hostId, false);
+            setMessage(connectionSetupRequired);
+            return;
+          }
+        }
+        setMessage("");
+        const { secrets: found } = await list({});
+        setSecrets(found);
+        setConnectionStatus(hostId, found !== null);
+        if (found === null) setMessage(connectionSetupRequired);
+        setSelected((current) => (found?.some((row) => row.secretId === current) ? current : null));
+      } catch {
+        setSecrets(null);
+        setSelected(null);
+        setConnectionStatus(hostId, false);
+        setMessage(connectionCheckFailed);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [connect, hostId, list],
+  );
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
-
-  function onConnected(found: Secrets) {
-    setSecrets(found);
-    setSelected(null);
-    setTokenDialogOpen(false);
-    setQuery("");
-    setLimit(shown);
-    setMessage("");
-  }
 
   const connected = secrets !== null;
   const filter = query.trim().toLowerCase();
@@ -84,38 +102,20 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
       {!connected ? (
         <View style={card}>
           <Button
-            title="Connect Bitwarden"
+            title={busy ? "Connecting…" : "Connect Bitwarden"}
             disabled={busy}
-            onPress={() => setTokenDialogOpen(true)}
+            onPress={() => void refresh(true)}
           />
-          {message ? (
-            <Button title="Retry connection" disabled={busy} onPress={() => void refresh()} />
-          ) : null}
         </View>
       ) : (
         <View style={card}>
           <Text style={foreground}>
             Connected · {secrets.length} accessible secret{secrets.length === 1 ? "" : "s"}
           </Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            <Button title="Refresh" disabled={busy} onPress={() => void refresh()} />
-            <Button
-              title="Replace token"
-              disabled={busy}
-              onPress={() => setTokenDialogOpen(true)}
-            />
-          </View>
+          <Button title="Refresh" disabled={busy} onPress={() => void refresh()} />
         </View>
       )}
       {busy ? <Text style={muted}>Working…</Text> : null}
-      {tokenDialogOpen && (
-        <MachineTokenDialog
-          host={host}
-          theme={theme}
-          onConnected={onConnected}
-          onClose={() => setTokenDialogOpen(false)}
-        />
-      )}
       {connected ? (
         <View style={card}>
           <Text style={foreground}>Pick a secret</Text>

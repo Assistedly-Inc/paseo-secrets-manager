@@ -14,6 +14,7 @@ import type { z } from "zod";
 import {
   approve,
   catalog,
+  connectBitwarden,
   denyRequest,
   launchAuthentication,
   listApprovals,
@@ -26,12 +27,18 @@ import type { ActionInputs } from "../shared/action-inputs.js";
 import { chatPreferences } from "../shared/preferences.js";
 import { serviceNames, type LoginProvider } from "../shared/services.js";
 import { actionTitle } from "./action-copy.js";
+import {
+  connectOnHost,
+  connectionCheckFailed,
+  connectionSetupRequired,
+  connectionPrompt,
+} from "./connection-copy.js";
+import { setConnectionStatus } from "./connection-status.js";
 import { appendServiceName } from "./service-draft.js";
 import { ActionRow, type TextColor } from "./action-row.js";
 import { OffButton, SecretRow } from "./secret-row.js";
 import { ServiceOffer } from "./service-offer.js";
 import { secretButtonRows } from "./secret-refs.js";
-import { MachineTokenDialog } from "./token-form.js";
 
 type Catalog = z.output<typeof catalog.output>;
 type Approved = z.output<typeof listApprovals.output>["approvals"];
@@ -74,6 +81,8 @@ function Picker({
   const [serviceToPaste, setServiceToPaste] = useState<string | null>(null);
   const autoPaste = preferences.status === "ready" && preferences.values.autoPasteService;
   const load = useRpc(catalog);
+  const connect = useRpc(connectBitwarden);
+  const hostId = host.id;
   const list = useRpc(listApprovals);
   const grant = useRpc(approve);
   const remove = useRpc(revoke);
@@ -87,6 +96,7 @@ function Picker({
   }, []);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(true);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -121,19 +131,39 @@ function Picker({
       )
       .finally(() => setBusy(false));
   }
-  const refreshSecrets = useCallback(async () => {
-    setRefreshing(true);
-    setLoadError(false);
-    setMessage("");
-    try {
-      setResult(await load({}));
-    } catch {
-      setResult(null);
-      setLoadError(true);
-    } finally {
-      setRefreshing(false);
-    }
-  }, [load]);
+  const refreshSecrets = useCallback(
+    async (shouldConnect = false) => {
+      setRefreshing(true);
+      setLoadError(false);
+      setMessage("");
+      try {
+        if (shouldConnect) {
+          const status = await connectOnHost(connect, () => setSetupOpen(true));
+          if (status === "cancelled") {
+            setMessage("Bitwarden setup canceled. No token was saved.");
+            return;
+          }
+          if (status === "unavailable") throw new Error(connectionCheckFailed);
+          if (status === "setup_required") {
+            setResult(null);
+            setConnectionStatus(hostId, false);
+            return;
+          }
+        }
+        const current = await load({});
+        setResult(current);
+        setConnectionStatus(hostId, current.connected);
+      } catch {
+        setResult(null);
+        setLoadError(true);
+        setConnectionStatus(hostId, false);
+      } finally {
+        setSetupOpen(false);
+        setRefreshing(false);
+      }
+    },
+    [connect, hostId, load],
+  );
   useEffect(() => {
     void refreshSecrets();
   }, [refreshSecrets]);
@@ -295,11 +325,10 @@ function Picker({
       ) : (
         <Connection
           theme={theme}
-          host={host}
           refreshing={refreshing}
           loadError={loadError}
-          onRetry={refreshSecrets}
-          onConnected={() => void refreshSecrets()}
+          setupOpen={setupOpen}
+          onRetry={() => void refreshSecrets(true)}
         />
       )}
       <ActionLists
@@ -366,42 +395,28 @@ function secretSearchLabel(count: number) {
 
 function Connection({
   theme,
-  host,
   refreshing,
   loadError,
+  setupOpen,
   onRetry,
-  onConnected,
 }: {
   theme: PluginButtonContentProps["theme"];
-  host: PluginButtonContentProps["host"];
   refreshing: boolean;
   loadError: boolean;
+  setupOpen: boolean;
   onRetry(): void;
-  onConnected(): void;
 }) {
   const foreground = { color: theme.colors.foreground };
-  const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
-  if (refreshing) return <Text style={foreground}>Loading Bitwarden…</Text>;
+  let status = connectionSetupRequired;
+  if (setupOpen) status = connectionPrompt;
+  else if (refreshing) status = "Connecting to Bitwarden…";
+  else if (loadError) status = connectionCheckFailed;
   return (
     <View style={{ gap: 8 }}>
-      {loadError && (
-        <>
-          <Text style={foreground}>Could not read your Bitwarden connection.</Text>
-          <Button title="Retry connection" onPress={onRetry} />
-        </>
-      )}
-      <Button title="Connect Bitwarden" onPress={() => setTokenDialogOpen(true)} />
-      {tokenDialogOpen && (
-        <MachineTokenDialog
-          theme={theme}
-          host={host}
-          onClose={() => setTokenDialogOpen(false)}
-          onConnected={() => {
-            setTokenDialogOpen(false);
-            onConnected();
-          }}
-        />
-      )}
+      <Text accessibilityLiveRegion="polite" style={foreground}>
+        {status}
+      </Text>
+      <Button title="Connect Bitwarden" disabled={refreshing} onPress={onRetry} />
     </View>
   );
 }

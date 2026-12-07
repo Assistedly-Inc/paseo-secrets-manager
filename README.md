@@ -8,13 +8,7 @@ Install the official [Bitwarden Secrets Manager CLI](https://bitwarden.com/help/
 
 [Click here to go to your Machine Accounts page](https://vault.bitwarden.com/#/sm). In Bitwarden Secrets Manager, select **Machine Accounts** for your organization.
 
-Choose **Connect Bitwarden** from the chat’s **Secrets** picker or the plugin’s **Bitwarden connection** settings. To change an existing connection, choose **Replace token** in those settings.
-
-![The Secrets picker with the Connect Bitwarden button](assets/connect-bitwarden.png)
-
-Paste the machine-account access token (`BWS_ACCESS_TOKEN`) you [created in Bitwarden Secrets Manager](https://bitwarden.com/help/access-tokens/) into **Enter Bitwarden Secrets Access Token** and select **Go**. Paste it into the connection dialog, not into chat.
-
-![The Connect to Bitwarden dialog with an empty token field and a link to Machine Accounts](assets/machine-account-token.png)
+Create a [machine-account access token](https://bitwarden.com/help/access-tokens/) for a machine account with read access to your project. Select **Connect Bitwarden** in the **Secrets** picker or **Bitwarden connection** settings. If no working token is available, a secure macOS prompt opens on the Mac running Paseo. Paste the token there once. A local helper validates it with `bws` and saves it to your login Keychain. If macOS asks for Keychain access, review the request. Do not paste a token into chat or store it in the Bitwarden project it unlocks. No `credentialRunner` setting is required for this macOS flow. The native setup prompt requires Apple’s Command Line Tools (`xcode-select --install`) and a signed-in desktop session on the daemon host.
 
 Once connected, type a service name in the **Secrets** search box to filter records and select a row. You can also type the start of a service name after `@` in the chat composer and select a suggestion. This adds only the record name to your draft; it does not send a message or approve credential use.
 
@@ -24,13 +18,14 @@ Once connected, type a service name in the **Secrets** search box to filter reco
 
 Select the matching suggestion in the composer or click the record name in **Secrets** to add it to your draft. If the picker offers **Add to draft** after a service sign-in or approval, that button adds just the service name. Your existing text stays in place. Nothing is sent automatically, and no credential value is added.
 
-The app encrypts the token submission and the daemon verifies it using `bws`. The plugin holds the verified token in memory only. It clears the token, pending sign-ins, and chat approvals when the last Paseo client disconnects from the host or the plugin stops. Reconnect through the dialog in a new session. Closing the picker or switching chats does not sign you out. This does not revoke the machine-account token in Bitwarden. Tokens saved by older versions are no longer read; this change does not delete those Keychain or Secret Service entries.
+The Paseo client, plugin server, and agent never receive the machine token. The separate native helper handles initial entry and saves it in Keychain. On macOS, a host subprocess reads the designated Keychain item and supplies `BWS_ACCESS_TOKEN` only to `bws`. A configured `credentialRunner` takes precedence and supplies the token instead. The plugin sends no token over RPC, passes none in its environment or arguments, and does not read older saved tokens. This does not remove old Keychain or Secret Service entries. When the last client disconnects, chat approvals and the in-memory Keychain connection state are cleared; the Keychain item remains in place. Click **Connect Bitwarden** to reconnect. Reload the plugin to clear existing approvals after changing the runner's credential or code.
 
-To enable secret use in chats, create `actions.json` under `$PASEO_HOME/plugin-state/bitwarden/` (default `~/.paseo/plugin-state/bitwarden/`). Use mode `0700` for the directory and `0600` for the file, owned by the daemon user. This file is optional for verifying the token when `bws` is at `/usr/local/bin/bws` and you use the default Bitwarden server. The following example uses an illustrative UUID and URL, not a live service:
+To enable HTTPS actions or use a custom credential runner (required on Linux), create `actions.json` under `$PASEO_HOME/plugin-state/bitwarden/` (default `~/.paseo/plugin-state/bitwarden/`). Use mode `0700` for the directory and `0600` for the file, owned by the daemon user. The configuration can use an empty `actions` object to verify access and browse names without enabling agent actions. The following example uses an illustrative UUID and HTTPS destination:
 
 ```json
 {
   "cli": "/usr/local/bin/bws",
+  "credentialRunner": "/usr/local/bin/paseo-bws-runner",
   "actions": {
     "check-service": {
       "secretId": "07fa3545-e43b-41c3-9df1-8259ee5344eb",
@@ -41,6 +36,8 @@ To enable secret use in chats, create `actions.json` under `$PASEO_HOME/plugin-s
 }
 ```
 
+`credentialRunner` must be an absolute path to a trusted host executable, not a shell command. It receives the absolute `bws` executable as its first argument, followed by the exact `bws` arguments. It must pass through only `bws` JSON on stdout, exit nonzero if authentication fails, and never print credentials. It runs with a restricted environment and a temporary working directory, so do not depend on shell startup files, inherited credentials, or the user's `HOME`.
+
 Set the actual absolute `bws` path, secret UUID, and trusted HTTPS destination. The optional `serverUrl` selects another Bitwarden HTTPS origin, such as `https://vault.bitwarden.eu` or a self-hosted instance. The default is `https://vault.bitwarden.com`. The plugin uses its own profile with CLI state disabled, not the profile from your shell. Actions support `HEAD` (default), `GET`, or `POST`. Use `HEAD` and `GET` only for read-only endpoints. `POST` can send a fixed JSON `body`. Every action allows one outbound attempt per chat approval, even if the endpoint fails or the connection drops. The agent cannot change the URL, method, headers, or authentication. The host controls the body except for explicitly supported per-request inputs. Never put credential values in action names, URLs, request bodies, or Bitwarden secret names.
 
 ### Authentication and results
@@ -49,7 +46,7 @@ Without an `auth` field, the action uses its `secretId` as a Bearer token. For a
 
 Generic actions return only HTTP status. Supported search and research actions can return bounded, untrusted results, never raw response bodies. Changing the request, destination, or credentials requires fresh approval.
 
-Invalid or unsupported entries in `actions.json` are disabled individually. Other supported actions and token setup still work. Invalid connection settings or an unsafe configuration file still prevent connecting.
+Invalid or unsupported entries in `actions.json` are disabled individually. Other supported actions and the host connection still work. Invalid connection settings or an unsafe configuration file still prevent connecting.
 
 ## Testing the request flow
 
@@ -57,7 +54,7 @@ In a new interactive chat, describe the task and name the service or credential,
 
 ## Using the picker
 
-Requires Paseo 0.19.1 or newer. Open **Secrets** in an existing chat's composer. Connect there with your machine access token if the host isn't connected in this session. Use the search box to filter by name or UUID. Use the arrow beside a record name to see its configured actions. Review the exact destination and select **Turn on for one use** to approve one use of that action in this chat for up to ten minutes. Active secrets are green. Use the compact **Off** control to revoke unused approvals for that secret in this chat. Recognized Google app and GitHub entries can launch OneCLI sign-in without a configured HTTPS action; a configured action still requires its own approval. Click a record name to append only its name to the current draft, without replacing your text. Record names under **View action details** work the same way. This works without a configured action or sign-in. You can also type `@` and a name fragment at the end of the draft (for example, `@firecrawl`) and select a Bitwarden suggestion. Suggestions are separate from Paseo's built-in file picker. Inserting a name never sends the draft or grants access.
+Requires Paseo 0.19.1 or newer. Open **Secrets** in an existing chat's composer. Select **Connect Bitwarden** to authenticate with the host credential if needed. Use the search box to filter by name or UUID. Use the arrow beside a record name to see its configured actions. Review the exact destination and select **Turn on for one use** to approve one use of that action in this chat for up to ten minutes. Active secrets are green. Use the compact **Off** control to revoke unused approvals for that secret in this chat. Recognized Google app and GitHub entries can launch OneCLI sign-in without a configured HTTPS action; a configured action still requires its own approval. Click a record name to append only its name to the current draft, without replacing your text. Record names under **View action details** work the same way. This works without a configured action or sign-in. You can also type `@` and a name fragment at the end of the draft (for example, `@firecrawl`) and select a Bitwarden suggestion. Suggestions are separate from Paseo's built-in file picker. Inserting a name never sends the draft or grants access.
 
 For credential use, configure an HTTPS action and approve it separately in the chat. From this directory, install with `paseo plugin install "$PWD"`. In an interactive agent session that has the Bitwarden tools, select **Secrets** in the composer, and load the catalog. The search instructions report the accessible secret count. Only credentials mapped to an eligible configured action can be approved. Each action shows the service, what it does, the exact HTTPS destination and method, and any configured query before you approve it. Select **View action details** to review the authentication type. If the agent does not have `bitwarden_list_approved`, open a new interactive session so Paseo can attach the tools. Approve in the composer for that exact chat; approvals from another chat or text sent in chat cannot grant access.
 
@@ -65,7 +62,7 @@ For credential use, configure an HTTPS action and approve it separately in the c
 
 `bitwarden_request_approval` is the execution tool: it asks about one configured action by name and waits up to four minutes on the same tool call. When the composer shows **Secrets · Approval needed** with a blinking key (steady if reduced motion is enabled), open it, review the request and its exact query (if any), and choose **Approve once**. If the request expires, no action is sent. Ask the agent to submit a fresh request if you still want to run it. If the user specifies a UUID, include it as `secretId` to require that the host-configured action use that record. An unrelated UUID stops the request before any approval is queued. Review the configured record names under **View action details**. Only an explicit approval of that request runs the action; the result returns to the agent automatically. Denial, cancellation, and expiry leave no usable grant. The manual picker and the following tools remain available for actions approved in advance. `bitwarden_list_approved` lists IDs, action names, and expiries for the current chat. `bitwarden_run_action` takes `{ secretId, action }` and fetches the value only when a current approval matches the configured action. It authenticates only to the fixed HTTPS endpoint, refuses redirects, and returns only HTTP status. It cannot inject values into arbitrary commands. The MVP uses native Paseo tools only; the prototype's unauthenticated loopback MCP endpoint is disabled because it could not enforce chat identity.
 
-**Trust boundary:** Values are not returned to the app, chat, or bot tools. The trusted endpoint still receives the value. Configure trusted endpoints that never log or echo credentials or authentication headers. The daemon and `bws` handle the machine token in memory at runtime. The daemon, its administrators, and same-user processes with credential-store or process access remain trusted. Sandbox untrusted agents away from daemon state, processes, and human-facing Paseo RPCs. Secret names shown in the picker are metadata: use non-sensitive names.
+**Trust boundary:** Values are not returned to the app, chat, or bot tools. The trusted endpoint still receives the value. Configure trusted endpoints that never log or echo credentials or authentication headers. Only the local setup helper, credential store, trusted host runner, and `bws` handle the machine token. This connection does not inject credentials into shell sessions or build scripts. The daemon, its administrators, and same-user processes with credential-store or process access remain trusted. Sandbox untrusted agents away from daemon state, processes, and human-facing Paseo RPCs. Secret names shown in the picker are metadata: use non-sensitive names.
 
 Verify with `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm test`. Tests use fixtures instead of a live account.
 

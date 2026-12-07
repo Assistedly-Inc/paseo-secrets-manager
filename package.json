@@ -35,11 +35,6 @@
     "format:check": "oxfmt --check ."
   },
   "dependencies": {
-    "@napi-rs/keyring": "2.1.2",
-    "@noble/ciphers": "2.4.0",
-    "@noble/curves": "2.4.0",
-    "@noble/hashes": "2.2.0",
-    "@scure/base": "2.2.0",
     "zod": "4.4.3"
   },
   "devDependencies": {

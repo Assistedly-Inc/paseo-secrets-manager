@@ -8,9 +8,10 @@ import { z } from "zod";
 import type { ActionInputs } from "../shared/action-inputs.js";
 import { discoverActions, type DiscoveryInput } from "./action-discovery.js";
 import { actionName, secretId, type Selection } from "../shared/contracts.js";
+import { openMacSetup } from "./mac-setup.js";
+import { macKeychainCommand } from "./mac-keychain.js";
 import { serviceNameForUrl } from "../shared/service-name.js";
 import { keywordOverviewKeywords, keywordOverviewRequest } from "./keyword-research.js";
-import type { TokenStore } from "./token-store.js";
 
 import {
   actionSchema,
@@ -25,6 +26,7 @@ import {
 const defaultServerUrl = "https://vault.bitwarden.com";
 const configSchema = z
   .object({
+    credentialRunner: z.string().refine(path.isAbsolute).optional(),
     cli: z.string().refine(path.isAbsolute).default("/usr/local/bin/bws"),
     serverUrl: z
       .url()
@@ -50,7 +52,11 @@ function parseConfig(contents: string) {
   }
   return { ...connection, actions, invalidActions };
 }
-type Config = ReturnType<typeof parseConfig>;
+type Config = ReturnType<typeof parseConfig> & { useMacKeychain?: boolean };
+
+function hasCredentialSource(config: Config) {
+  return Boolean(config.credentialRunner || config.useMacKeychain);
+}
 const metadataSchema = z.array(z.object({ id: secretId, key: z.string() }));
 const secretSchema = z.object({
   id: secretId,
@@ -88,6 +94,8 @@ function fingerprint(config: Config, action: Action, revision: number, inputs?: 
   return createHash("sha256")
     .update(
       JSON.stringify([
+        config.credentialRunner,
+        config.useMacKeychain ?? false,
         config.cli,
         config.serverUrl,
         action,
@@ -99,10 +107,13 @@ function fingerprint(config: Config, action: Action, revision: number, inputs?: 
     .digest("hex");
 }
 
+type ConnectStatus = "connected" | "setup_required" | "setup_open" | "cancelled" | "unavailable";
+
 export class BitwardenActions {
+  private setup: { status: ConnectStatus } | undefined;
   private active = 0;
-  private saving = false;
   private revision = 0;
+  private macConnected = false;
 
   get credentialRevision() {
     return this.revision;
@@ -111,8 +122,14 @@ export class BitwardenActions {
 
   constructor(
     private readonly directory: string,
-    private readonly tokens: TokenStore,
     private readonly fetchUrl = fetch,
+    private readonly keychainCommand = process.platform === "darwin"
+      ? macKeychainCommand
+      : undefined,
+    private readonly setupMac = process.platform === "darwin" &&
+    keychainCommand === macKeychainCommand
+      ? openMacSetup
+      : undefined,
   ) {}
 
   close() {
@@ -120,6 +137,8 @@ export class BitwardenActions {
   }
 
   invalidateCredentials() {
+    this.setup = undefined;
+    this.macConnected = false;
     this.revision++;
   }
 
@@ -145,7 +164,8 @@ export class BitwardenActions {
           throw error;
         },
       );
-      const config = parseConfig(contents);
+      const config: Config = parseConfig(contents);
+      config.useMacKeychain = !config.credentialRunner && this.macConnected;
       return await operation(config, controller.signal);
     } catch (error) {
       if (error instanceof UnknownAction) throw error;
@@ -164,11 +184,33 @@ export class BitwardenActions {
     args: string[],
     signal: AbortSignal,
     maxBuffer: number,
-    candidate?: string,
   ): Promise<unknown> {
     check(signal);
-    const token = candidate ?? (await this.tokens.read(signal));
-    if (!token || !/^[\x21-\x7e]{1,4096}$/.test(token)) throw new Error(unavailable);
+    if (!hasCredentialSource(config)) throw new Error(unavailable);
+    return this.withCliProfile(config, async (file, directory) => {
+      args.push("--output", "json", "--color", "no", "--config-file", file);
+      check(signal);
+      const command = config.credentialRunner
+        ? { file: config.credentialRunner, args: [config.cli, ...args] }
+        : this.keychainCommand?.(config.cli, args);
+      if (!command) throw new Error(unavailable);
+      const { stdout } = await execCommand(command.file, command.args, {
+        cwd: directory,
+        env: { HOME: directory, PATH: "/usr/bin:/bin" },
+        shell: false,
+        signal,
+        killSignal: "SIGKILL",
+        maxBuffer,
+      });
+      check(signal);
+      return JSON.parse(stdout);
+    });
+  }
+
+  private async withCliProfile<T>(
+    config: Config,
+    operation: (file: string, directory: string) => Promise<T>,
+  ) {
     const directory = await mkdtemp(path.join(tmpdir(), "paseo-bws-"));
     try {
       const file = path.join(directory, "config");
@@ -180,49 +222,17 @@ export class BitwardenActions {
         `[profiles.default]\nserver_base = ${JSON.stringify(origin)}\nstate_opt_out = "true"\n`,
         { mode: 0o600, flag: "wx" },
       );
-      args.push("--output", "json", "--color", "no", "--config-file", file);
-      check(signal);
-      const { stdout } = await execCommand(config.cli, args, {
-        cwd: directory,
-        env: { HOME: directory, PATH: "/usr/bin:/bin", BWS_ACCESS_TOKEN: token },
-        shell: false,
-        signal,
-        killSignal: "SIGKILL",
-        maxBuffer,
-      });
-      check(signal);
-      return JSON.parse(stdout);
+      return await operation(file, directory);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
   }
 
-  private async metadata(config: Config, signal: AbortSignal, candidate?: string) {
+  private async metadata(config: Config, signal: AbortSignal) {
     const rows = metadataSchema.parse(
-      await this.cli(config, ["secret", "list"], signal, 1024 * 1024, candidate),
+      await this.cli(config, ["secret", "list"], signal, 1024 * 1024),
     );
     return new Map(rows.map(({ id, key }) => [id, key.slice(0, 256)]));
-  }
-
-  async saveToken(token: string, onSaved: () => void, ...signals: AbortSignal[]) {
-    if (this.saving) throw new Error(unavailable);
-    this.saving = true;
-    try {
-      return await this.withConfig(
-        async (config, signal) => {
-          const metadata = await this.metadata(config, signal, token);
-          check(signal);
-          await this.tokens.save(token, signal);
-          check(signal);
-          this.revision++;
-          onSaved();
-          return { accessible: metadata.size, secrets: this.secretRows(config, metadata) };
-        },
-        ...signals,
-      );
-    } finally {
-      this.saving = false;
-    }
   }
 
   private secretRows(config: Config, metadata: Map<string, string>) {
@@ -241,19 +251,98 @@ export class BitwardenActions {
       .sort((a, b) => a.name.localeCompare(b.name) || a.secretId.localeCompare(b.secretId));
   }
 
+  /** Explicit UI action: only attempt the built-in Keychain fallback on Connect. */
+  async connect(signal: AbortSignal, poll = false): Promise<{ status: ConnectStatus }> {
+    check(signal);
+    if (poll) return { status: this.setup?.status ?? "unavailable" };
+    if (this.setup?.status === "setup_open") return { status: "setup_open" };
+    const revision = this.revision;
+    return this.withConfig(async (config, active) => {
+      if (!config.credentialRunner) {
+        if (!this.keychainCommand) return { status: "setup_required" as const };
+        config.useMacKeychain = true;
+      }
+      try {
+        await this.verifyConnection(config, active);
+      } catch (error) {
+        if (!config.useMacKeychain || !this.setupMac || this.macConnected) throw error;
+        check(active);
+        if (this.revision !== revision) throw error;
+        if (this.setup?.status !== "setup_open") this.startMacSetup(config, signal, this.setupMac);
+        return { status: "setup_open" as const };
+      }
+      check(active);
+      if (this.revision !== revision) throw new Error(unavailable);
+      if (config.useMacKeychain && !this.macConnected) {
+        this.macConnected = true;
+        this.revision++;
+      }
+      return { status: "connected" as const };
+    }, signal);
+  }
+
+  private startMacSetup(config: Config, signal: AbortSignal, launch: typeof openMacSetup) {
+    const setup: { status: ConnectStatus } = { status: "setup_open" };
+    this.setup = setup;
+    const revision = this.revision;
+    const controller = new AbortController();
+    const active = controller.signal;
+    const cancel = () => controller.abort();
+    const timer = setTimeout(cancel, 180_000);
+    const sources = new Set([signal, this.lifetime.signal]);
+    for (const source of sources) {
+      source.addEventListener("abort", cancel, { once: true });
+      if (source.aborted) cancel();
+    }
+    void this.withCliProfile(config, (file, directory) =>
+      launch(config.cli, file, directory, active),
+    )
+      .then((result) => {
+        if (result !== "saved") {
+          setup.status = result;
+          return undefined;
+        }
+        check(active);
+        // Read the current configuration and confirm that bws can use the saved item.
+        return this.withConfig(async (current, verification) => {
+          if (
+            current.credentialRunner ||
+            current.cli !== config.cli ||
+            current.serverUrl !== config.serverUrl
+          )
+            throw new Error(unavailable);
+          current.useMacKeychain = true;
+          await this.verifyConnection(current, verification);
+          check(verification);
+          if (this.revision !== revision || this.setup !== setup) throw new Error(unavailable);
+          this.macConnected = true;
+          this.revision++;
+          setup.status = "connected";
+        }, active);
+      })
+      .catch(() => {
+        setup.status = "unavailable";
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        for (const source of sources) source.removeEventListener("abort", cancel);
+      });
+  }
+
+  private async verifyConnection(config: Config, signal: AbortSignal) {
+    z.array(z.object({ id: z.uuid() })).parse(
+      await this.cli(config, ["project", "list"], signal, 1024 * 1024),
+    );
+  }
+
   /** Verify the connection without listing secrets or returning Bitwarden metadata. */
   connectionStatus() {
     const revision = this.revision;
     return this.withConfig(async (config, signal) => {
-      const token = await this.tokens.read(signal);
-      if (token) {
-        z.array(z.object({ id: z.uuid() })).parse(
-          await this.cli(config, ["project", "list"], signal, 1024 * 1024, token),
-        );
-      }
+      if (hasCredentialSource(config)) await this.verifyConnection(config, signal);
       check(signal);
-      if (this.saving || this.revision !== revision) throw new Error(unavailable);
-      return { connected: Boolean(token) };
+      if (this.revision !== revision) throw new Error(unavailable);
+      return { connected: hasCredentialSource(config) };
     });
   }
 
@@ -261,10 +350,9 @@ export class BitwardenActions {
   secrets() {
     const revision = this.revision;
     return this.withConfig(async (config, signal) => {
-      const token = await this.tokens.read(signal);
-      const metadata = token ? await this.metadata(config, signal, token) : null;
+      const metadata = hasCredentialSource(config) ? await this.metadata(config, signal) : null;
       check(signal);
-      if (this.saving || this.revision !== revision) throw new Error(unavailable);
+      if (this.revision !== revision) throw new Error(unavailable);
       return { secrets: metadata === null ? null : this.secretRows(config, metadata) };
     });
   }
@@ -272,10 +360,9 @@ export class BitwardenActions {
   catalog() {
     const revision = this.revision;
     return this.withConfig(async (config, signal) => {
-      const token = await this.tokens.read(signal);
-      const metadata = token ? await this.metadata(config, signal, token) : null;
+      const metadata = hasCredentialSource(config) ? await this.metadata(config, signal) : null;
       check(signal);
-      if (this.saving || this.revision !== revision) throw new Error(unavailable);
+      if (this.revision !== revision) throw new Error(unavailable);
       const configured = Object.keys(config.actions).length;
       const summary = {
         configured,
@@ -326,11 +413,11 @@ export class BitwardenActions {
   findActions(input: DiscoveryInput, signal: AbortSignal) {
     const revision = this.revision;
     return this.withConfig(async (config, active) => {
-      const token = await this.tokens.read(active);
-      if (!token) return { status: "not_connected", matches: [], truncated: false };
-      const metadata = await this.metadata(config, active, token);
+      if (!hasCredentialSource(config))
+        return { status: "not_connected", matches: [], truncated: false };
+      const metadata = await this.metadata(config, active);
       check(active);
-      if (this.saving || this.revision !== revision) throw new Error(unavailable);
+      if (this.revision !== revision) throw new Error(unavailable);
       const result = discoverActions(config.actions, metadata, input);
       return { status: result.matches.length ? "matched" : "no_match", ...result };
     }, signal);
@@ -342,7 +429,7 @@ export class BitwardenActions {
       async (config, signal) => {
         check(signal);
         const target = Object.hasOwn(config.actions, name) && config.actions[name];
-        if (this.saving || this.revision !== revision) throw new Error(unavailable);
+        if (this.revision !== revision) throw new Error(unavailable);
         if (!target)
           throw new UnknownAction(
             "No configured action has that name. Use bitwarden_find_actions to find eligible actions by service or credential name.",
@@ -368,7 +455,7 @@ export class BitwardenActions {
       const action = this.action(config, selection);
       const metadata = await this.metadata(config, signal);
       if (!credentialIds(action).every((id) => metadata.has(id))) throw new Error(unavailable);
-      if (this.saving || this.revision !== revision) throw new Error(unavailable);
+      if (this.revision !== revision) throw new Error(unavailable);
       if (expectedRevision && fingerprint(config, action, revision) !== expectedRevision)
         throw new Error(unavailable);
       return fingerprint(config, action, revision, validateInputs(action, inputs));
@@ -394,7 +481,6 @@ export class BitwardenActions {
       async (config, signal) => {
         const action = this.action(config, selection);
         if (
-          this.saving ||
           fingerprint(config, action, revision, validateInputs(action, inputs)) !== approvedTarget
         )
           throw new Error(unavailable);
@@ -411,7 +497,7 @@ export class BitwardenActions {
           },
           inputs,
         );
-        if (this.saving || this.revision !== revision) throw new Error(unavailable);
+        if (this.revision !== revision) throw new Error(unavailable);
         check(signal);
         if (!claimAttempt()) throw new Error(unavailable);
         const response = await this.fetchUrl(action.url, { ...init, redirect: "error", signal });

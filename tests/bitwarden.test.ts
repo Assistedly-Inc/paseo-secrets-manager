@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile, chmod } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, chmod, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -6,15 +6,12 @@ import { BitwardenActions } from "../server/bitwarden.js";
 import { bitwardenAgentTools } from "../server/bitwarden-tools.js";
 import { Approvals } from "../server/approvals.js";
 import { keywordOverviewUrl } from "../server/keyword-research.js";
-import { sealBytes } from "../shared/sealing.js";
-import { TokenSubmissions } from "../server/token-submissions.js";
 import type { AgentToolContext } from "@getpaseo/plugin/server";
 
 const secretId = "07fa3545-e43b-41c3-9df1-8259ee5344eb";
 const usernameId = "a33ffcb5-3534-4a2d-9e4f-adac6e29ce47";
 const fakeUsername = "fixture@example.test";
 const fakeMachineToken = "fake-machine-token";
-const newToken = "fake-new-token";
 const fakeServiceToken = "fake-service-token";
 const endpoint = "https://service.example/health";
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -35,7 +32,7 @@ async function fixture(
     `#!/bin/sh
 [ "$1" = secret ] || { [ "$1" = project ] && [ "$2" = list ]; } || exit 1
 case "$BWS_ACCESS_TOKEN" in
-  '${fakeMachineToken}'|'${newToken}') ;;
+  '${fakeMachineToken}') ;;
   *) exit 1 ;;
 esac
 case "$2" in
@@ -59,17 +56,34 @@ printf '%s' '${JSON.stringify({ id: secretId, value: fakeServiceToken })}'
 `,
     { mode: 0o700 },
   );
-  const token = { value: fakeMachineToken };
-  const tokens = {
-    read: async () => token.value,
-    save: async (value: string) => {
-      token.value = value;
-    },
+  const runner = path.join(directory, "runner");
+  const configFile = path.join(directory, "actions.json");
+  const credentialRunner = async (mode = "valid") => {
+    const suffix = mode === "valid" ? fakeMachineToken : "invalid-fixture-token";
+    await writeFile(
+      runner,
+      `#!/bin/sh
+  [ "\${BWS_ACCESS_TOKEN+x}" != x ] || exit 1
+  BWS_ACCESS_TOKEN='${suffix}' exec "$@"
+  `,
+      { mode: 0o700 },
+    );
   };
+  const configureConnection = async (mode: "valid" | "invalid" | "unconfigured") => {
+    const config = JSON.parse(await readFile(configFile, "utf8"));
+    if (mode === "unconfigured") delete config.credentialRunner;
+    else {
+      await credentialRunner(mode);
+      config.credentialRunner = runner;
+    }
+    await writeFile(configFile, JSON.stringify(config), { mode: 0o600 });
+  };
+  await credentialRunner();
   await writeFile(
-    path.join(directory, "actions.json"),
+    configFile,
     JSON.stringify({
       cli,
+      credentialRunner: runner,
       serverUrl,
       actions: { health: { secretId, url: endpoint } },
     }),
@@ -82,13 +96,13 @@ printf '%s' '${JSON.stringify({ id: secretId, value: fakeServiceToken })}'
         headers: { "X-Private": fakeServiceToken },
       }),
   );
-  const actions = new BitwardenActions(directory, tokens, request);
+  const actions = new BitwardenActions(directory, request);
   const approvals = new Approvals(actions);
   cleanups.push(async () => {
     approvals.close();
     actions.close();
   });
-  return { actions, request, directory, cli, token, tokens, approvals };
+  return { actions, request, directory, cli, runner, configureConnection, approvals };
 }
 
 const choice = { secretId, action: "health" };
@@ -152,10 +166,6 @@ test("the picker gets eligible names and IDs without credential fields; grants a
 test("a custom server origin is written into the isolated profile without enabling CLI state", async () => {
   const origin = "https://vault.bitwarden.eu";
   const { actions } = await fixture(`${origin}/`, origin);
-  await expect(actions.saveToken(newToken, () => {})).resolves.toEqual({
-    accessible: 1,
-    secrets: [{ secretId, name: "Service health", actions: ["health"] }],
-  });
   await expect(actions.catalog()).resolves.toMatchObject({ accessible: 1 });
 });
 
@@ -179,7 +189,8 @@ test("expired and archived approvals fail closed", async () => {
 });
 
 test("configuration edits, inaccessible IDs, unsafe files and CLI errors fail closed", async () => {
-  const { actions, approvals, request, directory, cli, token } = await fixture();
+  const { actions, approvals, request, directory, cli, runner, configureConnection } =
+    await fixture();
   await expect(actions.eligible({ ...choice, action: "constructor" })).rejects.toThrow(
     "Bitwarden operation unavailable",
   );
@@ -187,7 +198,11 @@ test("configuration edits, inaccessible IDs, unsafe files and CLI errors fail cl
   approvals.add("chat-a", choice, target);
   await writeFile(
     path.join(directory, "actions.json"),
-    JSON.stringify({ cli, actions: { health: { secretId, url: "https://elsewhere.example" } } }),
+    JSON.stringify({
+      cli,
+      credentialRunner: runner,
+      actions: { health: { secretId, url: "https://elsewhere.example" } },
+    }),
   );
   await expect(approvals.run("chat-a", choice, signal)).rejects.toThrow(
     "Bitwarden operation unavailable",
@@ -196,7 +211,7 @@ test("configuration edits, inaccessible IDs, unsafe files and CLI errors fail cl
   await chmod(configFile, 0o644);
   await expect(actions.catalog()).rejects.toThrow("Bitwarden operation unavailable");
   await chmod(configFile, 0o600);
-  token.value = "";
+  await configureConnection("unconfigured");
   await expect(actions.catalog()).resolves.toEqual({
     connected: false,
     accessible: 0,
@@ -204,7 +219,7 @@ test("configuration edits, inaccessible IDs, unsafe files and CLI errors fail cl
     secrets: [],
     entries: [],
   });
-  token.value = fakeMachineToken;
+  await configureConnection("valid");
   await writeFile(cli, '#!/bin/sh\nprintf "%s" "$BWS_ACCESS_TOKEN" >&2\nexit 1\n');
   await expect(actions.catalog()).rejects.toThrow(
     /^Bitwarden operation unavailable\. Check the approval, host configuration, and Bitwarden access\.$/,
@@ -212,65 +227,15 @@ test("configuration edits, inaccessible IDs, unsafe files and CLI errors fail cl
   expect(request).not.toHaveBeenCalled();
 });
 
-test("saved machine tokens are sealed, validated before storage and clear pending approvals", async () => {
-  const { actions, approvals, token, tokens } = await fixture();
-  const target = await actions.eligible(choice);
-  approvals.add("chat-a", choice, target);
-  const submissions = new TokenSubmissions();
-  const ticket = submissions.begin();
-  const envelope = sealBytes(ticket, new TextEncoder().encode(newToken));
-  expect(JSON.stringify(envelope)).not.toContain(newToken);
-  const rejectedTicket = submissions.begin();
-  const rejectedEnvelope = sealBytes(
-    rejectedTicket,
-    new TextEncoder().encode("fake-invalid-token"),
-  );
-  const persist = (value: string) => actions.saveToken(value, () => approvals.clear());
-  await expect(submissions.complete(rejectedTicket.id, rejectedEnvelope, persist)).rejects.toThrow(
-    "Could not save the machine access token",
-  );
-  expect(token.value).toBe(fakeMachineToken);
-  expect(approvals.list("chat-a").approvals).toHaveLength(1);
-  const save = vi.spyOn(tokens, "save").mockRejectedValueOnce(new Error("store is locked"));
-  const lockedTicket = submissions.begin();
-  await expect(
-    submissions.complete(
-      lockedTicket.id,
-      sealBytes(lockedTicket, new TextEncoder().encode(newToken)),
-      persist,
-    ),
-  ).rejects.toThrow("Could not save the machine access token");
-  expect(token.value).toBe(fakeMachineToken);
-  expect(approvals.list("chat-a").approvals).toHaveLength(1);
-  expect(save).toHaveBeenCalledTimes(1);
-  await expect(
-    submissions.complete(ticket.id, envelope, (value) =>
-      actions.saveToken(value, () => approvals.clear()),
-    ),
-  ).resolves.toEqual({
-    accessible: 1,
-    secrets: [{ secretId, name: "Service health", actions: ["health"] }],
-  });
-  expect(token.value).toBe(newToken);
-  expect(await actions.eligible(choice)).not.toBe(target);
-  expect(approvals.list("chat-a")).toEqual({ request: null, approvals: [] });
-  const replay = await submissions
-    .complete(ticket.id, envelope, async () => ({}))
-    .catch((error: Error) => error.message);
-  expect(replay).toBe(
-    "Could not save the machine access token. Check the token and the host’s bws configuration.",
-  );
-  submissions.close();
-});
-
 test("a Basic-auth POST sends a fixed JSON body and releases only HTTP status, once per approval", async () => {
-  const { directory, cli, tokens } = await fixture(undefined, "https://vault.bitwarden.com", true);
+  const { directory, cli, runner } = await fixture(undefined, "https://vault.bitwarden.com", true);
   const url = "https://service.example/jobs";
   const body = { job: "check" };
   await writeFile(
     path.join(directory, "actions.json"),
     JSON.stringify({
       cli,
+      credentialRunner: runner,
       actions: {
         job: {
           secretId,
@@ -285,7 +250,7 @@ test("a Basic-auth POST sends a fixed JSON body and releases only HTTP status, o
   );
   const providerBody = JSON.stringify({ echoed: fakeServiceToken, login: fakeUsername });
   const request = vi.fn<typeof fetch>(async () => new Response(providerBody, { status: 200 }));
-  const actions = new BitwardenActions(directory, tokens, request);
+  const actions = new BitwardenActions(directory, request);
   const approvals = new Approvals(actions);
   try {
     const job = { secretId, action: "job" };
@@ -315,9 +280,9 @@ test("a Basic-auth POST sends a fixed JSON body and releases only HTTP status, o
 });
 
 test("the catalog distinguishes a connected host with no actions from inaccessible credentials", async () => {
-  const { actions, directory, cli } = await fixture();
+  const { actions, directory, cli, runner } = await fixture();
   const file = path.join(directory, "actions.json");
-  await writeFile(file, JSON.stringify({ cli, actions: {} }));
+  await writeFile(file, JSON.stringify({ cli, credentialRunner: runner, actions: {} }));
   await expect(actions.catalog()).resolves.toEqual({
     connected: true,
     accessible: 1,
@@ -327,7 +292,11 @@ test("the catalog distinguishes a connected host with no actions from inaccessib
   });
   await writeFile(
     file,
-    JSON.stringify({ cli, actions: { health: { secretId: usernameId, url: endpoint } } }),
+    JSON.stringify({
+      cli,
+      credentialRunner: runner,
+      actions: { health: { secretId: usernameId, url: endpoint } },
+    }),
   );
   await expect(actions.catalog()).resolves.toEqual({
     connected: true,
@@ -339,8 +308,15 @@ test("the catalog distinguishes a connected host with no actions from inaccessib
 });
 
 test("the connect list returns sorted names and IDs, with the actions that use each, and no values", async () => {
-  const { actions, directory, cli, token } = await fixture(undefined, undefined, true);
-  await writeFile(path.join(directory, "actions.json"), JSON.stringify({ cli, actions: {} }));
+  const { actions, directory, cli, runner, configureConnection } = await fixture(
+    undefined,
+    undefined,
+    true,
+  );
+  await writeFile(
+    path.join(directory, "actions.json"),
+    JSON.stringify({ cli, credentialRunner: runner, actions: {} }),
+  );
   await expect(actions.secrets()).resolves.toEqual({
     secrets: [
       { secretId: usernameId, name: "Login", actions: [] },
@@ -351,6 +327,7 @@ test("the connect list returns sorted names and IDs, with the actions that use e
     path.join(directory, "actions.json"),
     JSON.stringify({
       cli,
+      credentialRunner: runner,
       actions: {
         health: {
           secretId,
@@ -363,12 +340,12 @@ test("the connect list returns sorted names and IDs, with the actions that use e
   const { secrets } = await actions.secrets();
   expect(secrets.map(({ actions: used }) => used)).toEqual([["health"], ["health"]]);
   expect(JSON.stringify(secrets)).not.toMatch(/fake-(machine|service)-token/);
-  token.value = "";
+  await configureConnection("unconfigured");
   await expect(actions.secrets()).resolves.toEqual({ secrets: null });
 });
 
 test("a Worker binding uses two explicit Secrets Manager records and consumes its approval", async () => {
-  const { directory, cli, actions, approvals, request } = await fixture(
+  const { directory, cli, runner, actions, approvals, request } = await fixture(
     undefined,
     "https://vault.bitwarden.com",
     true,
@@ -386,6 +363,7 @@ test("a Worker binding uses two explicit Secrets Manager records and consumes it
       file,
       JSON.stringify({
         cli,
+        credentialRunner: runner,
         actions: { [workerChoice.action]: { secretId, url: destination, method: "PUT", auth } },
       }),
     );
@@ -421,14 +399,17 @@ test("a Worker binding uses two explicit Secrets Manager records and consumes it
 });
 
 test("Firecrawl search uses one approved fixed query and returns only bounded public metadata", async () => {
-  const { directory, cli, actions, approvals, request } = await fixture();
+  const { directory, cli, runner, actions, approvals, request } = await fixture();
   const searchChoice = { secretId, action: "firecrawl-search" };
   const query = "open source home health agency software";
   const url = "https://api.firecrawl.dev/v2/search";
   const configFile = path.join(directory, "actions.json");
   const auth = { type: "firecrawl-search", query };
   const configure = (action: Record<string, unknown>) =>
-    writeFile(configFile, JSON.stringify({ cli, actions: { [searchChoice.action]: action } }));
+    writeFile(
+      configFile,
+      JSON.stringify({ cli, credentialRunner: runner, actions: { [searchChoice.action]: action } }),
+    );
   const target = { secretId, url, method: "POST", auth };
   await configure(target);
   const catalog = await actions.catalog();
@@ -517,13 +498,18 @@ test("approving resumes the exact waiting tool once, without using unrelated app
 });
 
 test("a retry with an unrelated Bitwarden ID fails before approval or dispatch", async () => {
-  const { actions, approvals, directory, cli, request } = await fixture(undefined, undefined, true);
+  const { actions, approvals, directory, cli, runner, request } = await fixture(
+    undefined,
+    undefined,
+    true,
+  );
   const action = "dataforseo-keyword-overview";
   const unrelatedId = "82b1a821-b922-429f-9129-be6fbea4dc7d";
   await writeFile(
     path.join(directory, "actions.json"),
     JSON.stringify({
       cli,
+      credentialRunner: runner,
       actions: {
         [action]: {
           secretId,
@@ -629,11 +615,12 @@ test("one approval sends at most one read even across concurrent runs", async ()
 });
 
 test("an unsupported action does not block connecting or approving a valid neighbor", async () => {
-  const { actions, approvals, request, directory, cli } = await fixture();
+  const { actions, approvals, request, directory, cli, runner } = await fixture();
   await writeFile(
     path.join(directory, "actions.json"),
     JSON.stringify({
       cli,
+      credentialRunner: runner,
       actions: {
         health: { secretId, url: endpoint },
         unsupported: { secretId, url: endpoint, auth: { type: "unsupported" } },
@@ -642,9 +629,6 @@ test("an unsupported action does not block connecting or approving a valid neigh
     }),
     { mode: 0o600 },
   );
-  await expect(actions.saveToken(newToken, () => approvals.clear())).resolves.toMatchObject({
-    accessible: 1,
-  });
   const result = await actions.catalog();
   expect(result).toMatchObject({ connected: true, configured: 1, invalidActions: 2 });
   expect(result.entries.map(({ action }) => action)).toEqual(["health"]);
@@ -655,12 +639,12 @@ test("an unsupported action does not block connecting or approving a valid neigh
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-test("connection status verifies the saved token without returning metadata", async () => {
-  const { actions, token } = await fixture();
+test("connection status verifies the credential runner without returning metadata", async () => {
+  const { actions, configureConnection } = await fixture();
   await expect(actions.connectionStatus()).resolves.toEqual({ connected: true });
-  token.value = "";
+  await configureConnection("unconfigured");
   await expect(actions.connectionStatus()).resolves.toEqual({ connected: false });
-  token.value = "invalid-fixture-token";
+  await configureConnection("invalid");
   await expect(actions.connectionStatus()).rejects.toThrow("Bitwarden operation unavailable");
 });
 
@@ -679,6 +663,7 @@ async function searchFixture() {
       path.join(setup.directory, "actions.json"),
       JSON.stringify({
         cli: setup.cli,
+        credentialRunner: setup.runner,
         actions: {
           [dynamicChoice.action]: {
             ...action,
@@ -698,7 +683,7 @@ async function searchFixture() {
 }
 
 test("discovery matches service, aliases, and credential names without exposing IDs or preset inputs", async () => {
-  const { approvals, request, token } = await searchFixture();
+  const { approvals, request, configureConnection } = await searchFixture();
   const [, , , find] = bitwardenAgentTools(approvals);
   const results = await find.execute({ lookup: "Firecrawl" }, context("chat"));
   expect(results.structuredContent).toEqual({
@@ -735,7 +720,7 @@ test("discovery matches service, aliases, and credential names without exposing 
   expect(JSON.stringify(results)).not.toContain(fakeServiceToken);
   expect(request).not.toHaveBeenCalled();
   expect(approvals.pendingAgents()).toEqual({ agentIds: [] });
-  token.value = "";
+  await configureConnection("unconfigured");
   expect(
     (await find.execute({ lookup: "Firecrawl" }, context("chat"))).structuredContent,
   ).toMatchObject({ status: "not_connected" });
@@ -838,4 +823,103 @@ test("a denied query or changed configuration never sends the proposed search", 
   approvals.approveRequest("chat", id, dynamicChoice, target);
   await expect(stale).rejects.toThrow("Bitwarden operation unavailable");
   expect(request).not.toHaveBeenCalled();
+});
+
+test("Connect verifies the host credential before enabling Keychain-backed actions", async () => {
+  const { directory, runner, configureConnection, request } = await fixture();
+  await configureConnection("unconfigured");
+  const keychain = vi.fn((cli: string, args: string[]) => ({ file: runner, args: [cli, ...args] }));
+  const actions = new BitwardenActions(directory, request, keychain);
+  try {
+    await expect(actions.connectionStatus()).resolves.toEqual({ connected: false });
+    await expect(actions.secrets()).resolves.toEqual({ secrets: null });
+    expect(keychain).not.toHaveBeenCalled();
+    await writeFile(runner, "#!/bin/sh\nexit 1\n");
+    await expect(actions.connect(signal)).rejects.toThrow("Bitwarden operation unavailable");
+    await expect(actions.connectionStatus()).resolves.toEqual({ connected: false });
+    await configureConnection("valid");
+    await configureConnection("unconfigured");
+    await expect(actions.connect(signal)).resolves.toEqual({ status: "connected" });
+    await expect(actions.catalog()).resolves.toMatchObject({ connected: true, accessible: 1 });
+    expect(request).not.toHaveBeenCalled();
+    const approvals = new Approvals(actions);
+    try {
+      await expect(approvals.run("chat-a", choice, signal)).rejects.toThrow("No usable approval");
+      expect(request).not.toHaveBeenCalled();
+      approvals.add("chat-a", choice, await actions.eligible(choice));
+      await expect(approvals.run("chat-a", choice, signal)).resolves.toEqual({ status: 200 });
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      approvals.close();
+    }
+    actions.invalidateCredentials();
+    await expect(actions.connectionStatus()).resolves.toEqual({ connected: false });
+  } finally {
+    actions.close();
+  }
+});
+
+test("Connect uses the configured runner instead of the Keychain fallback", async () => {
+  const { directory, request } = await fixture();
+  const keychain = vi.fn(() => {
+    throw new Error("unexpected fallback");
+  });
+  const actions = new BitwardenActions(directory, request, keychain);
+  try {
+    await expect(actions.connect(signal)).resolves.toEqual({ status: "connected" });
+    expect(keychain).not.toHaveBeenCalled();
+  } finally {
+    actions.close();
+  }
+});
+
+test("first Connect opens one host setup prompt and verifies the saved credential", async () => {
+  const { directory, runner, configureConnection, request } = await fixture();
+  await configureConnection("unconfigured");
+  await writeFile(runner, "#!/bin/sh\nexit 1\n");
+  const keychain = (cli: string, args: string[]) => ({ file: runner, args: [cli, ...args] });
+  let finish!: (result: "saved") => void;
+  const setup = vi.fn(
+    () =>
+      new Promise<"saved">((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const actions = new BitwardenActions(directory, request, keychain, setup);
+  try {
+    await expect(actions.connect(signal, true)).resolves.toEqual({ status: "unavailable" });
+    expect(setup).not.toHaveBeenCalled();
+    await expect(actions.connect(signal)).resolves.toEqual({ status: "setup_open" });
+    await expect(actions.connect(signal)).resolves.toEqual({ status: "setup_open" });
+    await vi.waitFor(() => expect(setup).toHaveBeenCalledTimes(1));
+    await expect(actions.catalog()).resolves.toMatchObject({ connected: false });
+    await configureConnection("valid");
+    await configureConnection("unconfigured");
+    finish("saved");
+    await vi.waitFor(async () => {
+      await expect(actions.connect(signal, true)).resolves.toEqual({ status: "connected" });
+    });
+    await expect(actions.catalog()).resolves.toMatchObject({ connected: true, accessible: 1 });
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    actions.close();
+  }
+});
+
+test("cancelling native setup does not enable access", async () => {
+  const { directory, runner, configureConnection, request } = await fixture();
+  await configureConnection("unconfigured");
+  await writeFile(runner, "#!/bin/sh\nexit 1\n");
+  const keychain = (cli: string, args: string[]) => ({ file: runner, args: [cli, ...args] });
+  const actions = new BitwardenActions(directory, request, keychain, async () => "cancelled");
+  try {
+    await expect(actions.connect(signal)).resolves.toEqual({ status: "setup_open" });
+    await vi.waitFor(async () => {
+      await expect(actions.connect(signal, true)).resolves.toEqual({ status: "cancelled" });
+    });
+    await expect(actions.secrets()).resolves.toEqual({ secrets: null });
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    actions.close();
+  }
 });

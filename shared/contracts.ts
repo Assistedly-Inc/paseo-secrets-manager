@@ -1,6 +1,5 @@
 import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
-import { envelopeSchema, ticketSchema } from "./sealing.js";
 import { actionInputs } from "./action-inputs.js";
 import { providers } from "./services.js";
 
@@ -48,6 +47,15 @@ export const catalog = defineRpc({
       }),
     ),
   }),
+});
+export const connectBitwarden = defineRpc({
+  name: "bitwarden.connection.connect",
+  input: z.object({ poll: z.literal(true).optional() }).strict(),
+  output: z
+    .object({
+      status: z.enum(["connected", "setup_required", "setup_open", "cancelled", "unavailable"]),
+    })
+    .strict(),
 });
 export const connectionStatus = defineRpc({
   name: "bitwarden.connection.status",
@@ -107,17 +115,6 @@ export const revoke = defineRpc({
   name: "bitwarden.approvals.revoke",
   input: selection.extend({ agentId }),
   output: z.object({ revoked: z.boolean() }),
-});
-
-export const beginMachineToken = defineRpc({
-  name: "bitwarden.machine-token.begin",
-  input: z.object({}).strict(),
-  output: ticketSchema,
-});
-export const saveMachineToken = defineRpc({
-  name: "bitwarden.machine-token.save",
-  input: z.object({ ticketId: z.string().uuid(), envelope: envelopeSchema }).strict(),
-  output: z.object({ accessible: z.number().int(), secrets: secretRows }).strict(),
 });
 
 export const launchAuthentication = defineRpc({

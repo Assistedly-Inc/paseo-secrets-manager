@@ -2,16 +2,15 @@ import { defineAgentTool, type PluginServerContribution } from "@getpaseo/plugin
 import { z } from "zod";
 import {
   approve,
-  beginMachineToken,
   catalog,
   connectionStatus,
+  connectBitwarden,
   denyRequest,
   launchAuthentication,
   pendingRequests,
   listApprovals,
   listSecrets,
   revoke,
-  saveMachineToken,
 } from "./shared/contracts.js";
 import { Approvals } from "./server/approvals.js";
 import { BitwardenActions, unavailable } from "./server/bitwarden.js";
@@ -19,32 +18,25 @@ import { bitwardenAgentTools } from "./server/bitwarden-tools.js";
 import { loginWithOneCli } from "./server/onecli.js";
 import { providers } from "./shared/services.js";
 import { resolveStateDirectory } from "./server/state-directory.js";
-import { ClientSessions, SessionToken } from "./server/session-token.js";
-import { TokenSubmissions } from "./server/token-submissions.js";
+import { ClientSessions } from "./server/client-sessions.js";
 
 const contribute: PluginServerContribution = (server) => {
   const directory = resolveStateDirectory();
-  const tokenStore = new SessionToken();
-  const actions = new BitwardenActions(directory, tokenStore);
-  const submissions = new TokenSubmissions();
+  const actions = new BitwardenActions(directory);
   const lifetime = new AbortController();
   const approvals = new Approvals(actions);
   const sessions = new ClientSessions(() => {
-    tokenStore.clear();
     actions.invalidateCredentials();
-    submissions.clear();
     approvals.clear();
   });
-  server.handle(beginMachineToken, () => {
-    if (!sessions.signal) throw new Error(unavailable);
-    return submissions.begin();
-  });
-  server.handle(saveMachineToken, ({ ticketId, envelope }) => {
+  server.handle(connectBitwarden, async ({ poll }) => {
     const signal = sessions.signal;
-    if (!signal) throw new Error(unavailable);
-    return submissions.complete(ticketId, envelope, (token) =>
-      actions.saveToken(token, () => approvals.clear(), signal),
-    );
+    if (!signal) return { status: "unavailable" as const };
+    try {
+      return await actions.connect(signal, poll);
+    } catch {
+      return { status: "unavailable" as const };
+    }
   });
   server.handle(connectionStatus, () => actions.connectionStatus());
   server.handle(catalog, () => actions.catalog());
@@ -124,10 +116,8 @@ const contribute: PluginServerContribution = (server) => {
   );
   return () => {
     lifetime.abort();
-    submissions.close();
     approvals.close();
     actions.close();
-    tokenStore.clear();
   };
 };
 
