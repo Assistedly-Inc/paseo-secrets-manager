@@ -230,12 +230,12 @@ test("saved machine tokens are sealed, validated before storage and clear pendin
   );
   expect(token.value).toBe(fakeMachineToken);
   expect(approvals.list("chat-a").approvals).toHaveLength(1);
-  const save = vi.spyOn(tokens, "save").mockRejectedValueOnce(new Error("store is locked"));
-  const lockedTicket = submissions.begin();
+  const save = vi.spyOn(tokens, "save").mockRejectedValueOnce(new Error("storage failed"));
+  const failedTicket = submissions.begin();
   await expect(
     submissions.complete(
-      lockedTicket.id,
-      sealBytes(lockedTicket, new TextEncoder().encode(newToken)),
+      failedTicket.id,
+      sealBytes(failedTicket, new TextEncoder().encode(newToken)),
       persist,
     ),
   ).rejects.toThrow("Could not save the machine access token");
@@ -257,7 +257,7 @@ test("saved machine tokens are sealed, validated before storage and clear pendin
     .complete(ticket.id, envelope, async () => ({}))
     .catch((error: Error) => error.message);
   expect(replay).toBe(
-    "Could not save the machine access token. Check the token, bws configuration, and host credential store.",
+    "Could not save the machine access token. Check the token and the host’s bws configuration.",
   );
   submissions.close();
 });

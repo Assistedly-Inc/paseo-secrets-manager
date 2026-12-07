@@ -70,6 +70,10 @@ export function MachineTokenForm({
   return (
     <View style={{ gap: 8 }}>
       <Text style={foreground}>{tokenPrompt}</Text>
+      <Text style={{ color: theme.colors.foregroundMuted }}>
+        Paste your Bitwarden Secrets Manager machine-account token here, not in chat. The host keeps
+        it only for this Paseo connection.
+      </Text>
       <TextInput
         ref={input}
         accessibilityLabel={tokenPrompt}
@@ -107,8 +111,7 @@ export function MachineTokenForm({
       </View>
       {error ? (
         <Text accessibilityLiveRegion="polite" style={foreground}>
-          Could not verify and save the token. Check the token, bws setup, and the host credential
-          store.
+          Could not connect. Check the token and the host’s bws configuration, then try again.
         </Text>
       ) : null}
     </View>
