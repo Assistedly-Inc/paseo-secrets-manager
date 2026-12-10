@@ -1,15 +1,30 @@
 import { defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
-import { actionName, selection } from "../shared/contracts.js";
-import { ApprovalRequired, type Approvals } from "./approvals.js";
-import { unavailable } from "./bitwarden.js";
+import { actionName, secretId, selection } from "../shared/contracts.js";
+import { ApprovalRequired, CredentialMismatch, type Approvals } from "./approvals.js";
+import { discoveryInput } from "./action-discovery.js";
+import { actionInputs } from "../shared/action-inputs.js";
+import { ActionInputError } from "./http-action.js";
+import { unavailable, UnknownAction } from "./bitwarden.js";
 
-async function answer(operation: () => Promise<Record<string, unknown>> | Record<string, unknown>) {
+async function answer(
+  operation: () => Promise<Record<string, unknown>> | Record<string, unknown>,
+  format: (result: Record<string, unknown>) => string = JSON.stringify,
+) {
   try {
     const result = await operation();
-    return { text: JSON.stringify(result), structuredContent: result };
+    return { text: format(result), structuredContent: result };
   } catch (error) {
-    return { text: error instanceof ApprovalRequired ? error.message : unavailable, isError: true };
+    return {
+      text:
+        error instanceof ApprovalRequired ||
+        error instanceof CredentialMismatch ||
+        error instanceof UnknownAction ||
+        error instanceof ActionInputError
+          ? error.message
+          : unavailable,
+      isError: true,
+    };
   }
 }
 
@@ -29,17 +44,36 @@ export function bitwardenAgentTools(approvals: Approvals) {
     defineAgentTool({
       name: "bitwarden_run_action",
       description:
-        "Run a named preconfigured HTTPS action using Bitwarden Secrets Manager directly, without OneCLI credential selection. Requires chat approval. Returns HTTP status; configured Firecrawl searches also return bounded web result metadata. Never ask for secret values in chat.",
+        "Run a named preconfigured HTTPS action using a matching unused approval returned by bitwarden_list_approved. Do not use a pasted ID as approval. If no matching approval exists, use bitwarden_request_approval instead. Returns HTTP status; configured research actions return bounded results. Never ask for secret values in chat.",
       input: selection,
       execute: (input, { agent, signal }) => answer(() => approvals.run(agent.id, input, signal)),
     }),
     defineAgentTool({
       name: "bitwarden_request_approval",
       description:
-        "Request and run one known host-configured action by name. The call waits for the user to approve or deny in Secrets. Approval automatically runs only this action and returns its result here. Continue from that result; do not list approvals, run the action again, or ask the user to send a follow-up. If denied, do not retry automatically.",
-      input: z.object({ action: actionName }).strict(),
-      execute: ({ action }, { agent, signal }) =>
-        answer(() => approvals.request(agent.id, action, signal)),
+        "Request and run one host-configured action by exact name. For natural-language requests, use bitwarden_find_actions first; use inputs.query only for actions that require it. When the user specifies a Bitwarden ID, pass it as secretId to require that the action use it; never drop it to retry a mismatch. Before calling, tell the user to open Secrets in this chat and select Approve once after reviewing the request. The call waits up to four minutes. Approval automatically runs only this action and returns its result here. Do not list approvals or run the action again. If denied, cancelled, or expired, do not retry automatically.",
+      input: z
+        .object({
+          action: actionName,
+          secretId: secretId.optional(),
+          inputs: actionInputs.optional(),
+        })
+        .strict(),
+      execute: ({ action, secretId: expectedId, inputs }, { agent, signal }) =>
+        answer(
+          () => approvals.request(agent.id, action, signal, expectedId, inputs),
+          (result) =>
+            result.status === "expired"
+              ? "The Secrets approval expired. No request was sent. If the user asks to retry, submit a new request for review in this chat’s Secrets picker."
+              : JSON.stringify(result),
+        ),
+    }),
+    defineAgentTool({
+      name: "bitwarden_find_actions",
+      description:
+        "Find eligible Bitwarden-backed actions when the user names a service or secret in plain language. Pass the service, credential name, action name, or alias as lookup, not the full prompt. If the user specifies a Bitwarden ID, pass it as secretId and keep it in the subsequent approval request. Discovery does not grant permission or run an action. If multiple actions fit the task, ask the user which one to use. For a new web search choose a matching action that accepts query input, not a preset. If no match exists, explain that no eligible host-configured action matches; do not guess action names or ask for secret values.",
+      input: discoveryInput,
+      execute: (input, { signal }) => answer(() => approvals.findActions(input, signal)),
     }),
   ];
 }

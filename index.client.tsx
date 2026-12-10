@@ -1,5 +1,10 @@
-import type { PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
-import { SecretsKeyIcon } from "./client/connection-icon.js";
+/* oxlint-disable react-perf/jsx-no-new-function-as-prop */
+import type {
+  PluginButtonContentProps,
+  PluginButtonRegistration,
+  PluginClientContext,
+} from "@getpaseo/plugin/client";
+import { SecretsApprovalIcon, SecretsKeyIcon } from "./client/connection-icon.js";
 import { BitwardenSettings } from "./client/connect.js";
 import { BitwardenMention } from "./client/mention.js";
 import { BitwardenPicker } from "./client/picker.js";
@@ -16,23 +21,30 @@ export default function contribute(client: PluginClientContext) {
     id: "bitwarden-mention",
     Component: BitwardenMention,
   });
+  const findComposer = (agentId: string) => client.composers({ agentId })[0];
+  function SecretsPicker(props: PluginButtonContentProps) {
+    return <BitwardenPicker {...props} findComposer={findComposer} />;
+  }
   const pills = new Map<string, PluginButtonRegistration>();
   const lifetime = new AbortController();
   let pending = new Set<string>();
-  const label = (id: string) => (pending.has(id) ? "Secrets · Approval needed" : "Secrets");
+  function presentation(needsApproval: boolean) {
+    const label = needsApproval ? "Secrets · Approval needed" : "Secrets";
+    return { label, title: label, icon: needsApproval ? SecretsApprovalIcon : SecretsKeyIcon };
+  }
+  function updatePending(agentIds: string[]) {
+    const previous = pending;
+    pending = new Set(agentIds);
+    for (const [id, pill] of pills) {
+      const needsApproval = pending.has(id);
+      if (needsApproval !== previous.has(id)) pill.update(presentation(needsApproval));
+    }
+  }
   const pendingSubscription = client.subscribe(
     pendingRequests,
     {},
-    ({ agentIds }) => {
-      pending = new Set(agentIds);
-      for (const [id, pill] of pills) pill.update({ label: label(id), title: label(id) });
-    },
-    {
-      onClosed: () => {
-        pending.clear();
-        for (const pill of pills.values()) pill.update({ label: "Secrets", title: "Secrets" });
-      },
-    },
+    ({ agentIds }) => updatePending(agentIds),
+    { onClosed: () => updatePending([]) },
   );
   void pendingSubscription.ready.catch(() => undefined);
   function remove(id: string) {
@@ -53,10 +65,8 @@ export default function contribute(client: PluginClientContext) {
         workspaceId: agent.workspaceId,
         agentId: agent.id,
         button: {
-          title: label(agent.id),
-          label: label(agent.id),
-          icon: SecretsKeyIcon,
-          behavior: { kind: "popover", Content: BitwardenPicker },
+          ...presentation(pending.has(agent.id)),
+          behavior: { kind: "popover", Content: SecretsPicker },
         },
       }),
     );

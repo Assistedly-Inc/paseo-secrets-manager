@@ -21,6 +21,7 @@
     "NOTICE",
     "index.server.ts",
     "index.client.tsx",
+    "assets/",
     "client/",
     "shared/",
     "server/"

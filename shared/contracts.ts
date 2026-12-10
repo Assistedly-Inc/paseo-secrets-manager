@@ -1,6 +1,8 @@
 import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { envelopeSchema, ticketSchema } from "./sealing.js";
+import { actionInputs } from "./action-inputs.js";
+import { providers } from "./services.js";
 
 export const secretId = z
   .string()
@@ -35,9 +37,12 @@ export const catalog = defineRpc({
           "api-key",
           "cloudflare-worker-secret",
           "firecrawl-search",
+          "dataforseo-keyword-overview",
         ]),
         binding: z.string().optional(),
         query: z.string().optional(),
+        queryFromRequest: z.literal(true).optional(),
+        keywords: z.array(z.string()).optional(),
         credentialIds: z.array(secretId).min(1).max(2),
         revision,
       }),
@@ -61,7 +66,13 @@ export const listApprovals = defineRpc({
   input: z.object({ agentId }).strict(),
   output: z.object({
     request: z
-      .object({ id: z.uuid(), action: actionName, revision, expiresAt: z.number() })
+      .object({
+        id: z.uuid(),
+        action: actionName,
+        revision,
+        expiresAt: z.number(),
+        inputs: actionInputs.optional(),
+      })
       .nullable()
       .optional(),
     approvals: z.array(
@@ -87,7 +98,9 @@ export const denyRequest = defineRpc({
 });
 export const approve = defineRpc({
   name: "bitwarden.approvals.add",
-  input: selection.extend({ agentId, revision, requestId: z.uuid().optional() }).strict(),
+  input: selection
+    .extend({ agentId, revision, requestId: z.uuid().optional(), inputs: actionInputs.optional() })
+    .strict(),
   output: z.object({ expiresAt: z.number() }),
 });
 export const revoke = defineRpc({
@@ -105,4 +118,10 @@ export const saveMachineToken = defineRpc({
   name: "bitwarden.machine-token.save",
   input: z.object({ ticketId: z.string().uuid(), envelope: envelopeSchema }).strict(),
   output: z.object({ accessible: z.number().int(), secrets: secretRows }).strict(),
+});
+
+export const launchAuthentication = defineRpc({
+  name: "bitwarden.authentication.launch",
+  input: z.object({ provider: providers }).strict(),
+  output: z.object({ status: z.enum(["already_connected", "consent_opened", "unavailable"]) }),
 });

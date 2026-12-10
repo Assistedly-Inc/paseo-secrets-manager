@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
+import { appendServiceName } from "../client/service-draft.js";
 import {
-  approvableActions,
   matchingSecrets,
   replaceMention,
   trailingMention,
-  unconfiguredSecretMatches,
+  secretButtonRows,
 } from "../client/secret-refs.js";
 
 const firecrawl = { name: "Firecrawl API key", secretId: "07fa3545-e43b-41c3-9df1-8259ee5344eb" };
@@ -15,14 +15,15 @@ test("search finds accessible credentials by name or ID without action configura
   expect(matchingSecrets([github, firecrawl], "5344EB")).toEqual([firecrawl]);
 });
 
-test("an @ suggestion replaces only the trailing query and inserts only the UUID", () => {
+test("an @ suggestion replaces only the trailing query and inserts only the record name", () => {
   const draft = "Use @file for context. Then use @Firecrawl";
   expect(trailingMention("@")).toEqual({ query: "", start: 0 });
   expect(trailingMention(draft)?.query).toBe("Firecrawl");
-  expect(replaceMention(draft, draft, firecrawl.secretId)).toBe(
-    `Use @file for context. Then use ${firecrawl.secretId} `,
+  expect(replaceMention(draft, draft, firecrawl.name)).toBe(
+    `Use @file for context. Then use ${firecrawl.name} `,
   );
-  expect(replaceMention(`${draft} updated`, draft, firecrawl.secretId)).toBeNull();
+  expect(replaceMention(`${draft} updated`, draft, firecrawl.name)).toBeNull();
+  expect(replaceMention(draft, draft, " ")).toBeNull();
 });
 
 test("emails, paths, and mentions not at the end of a draft do not trigger search", () => {
@@ -37,38 +38,67 @@ test("emails, paths, and mentions not at the end of a draft do not trigger searc
   }
 });
 
-test("the composer action search uses secret names and keeps approved rows out of the results", () => {
-  const firecrawlSearch = {
-    action: "search",
-    secretId: firecrawl.secretId,
-    credentialIds: [firecrawl.secretId],
-  };
-  const check = {
-    action: "check",
-    secretId: github.secretId,
-    credentialIds: [github.secretId, firecrawl.secretId],
-  };
-  const catalog = {
-    secrets: [firecrawl, github, { name: "Unconfigured", secretId: "unconfigured" }],
-    entries: [firecrawlSearch, check],
-  };
-  expect(approvableActions(catalog, [], "  FIRECRAWL  ")).toEqual([firecrawlSearch, check]);
-  expect(approvableActions(catalog, [check], "")).toEqual([firecrawlSearch]);
-  expect(approvableActions(catalog, [], github.secretId)).toEqual([]);
-  expect(approvableActions(catalog, [], "Unconfigured")).toEqual([]);
+const search = {
+  action: "search",
+  secretId: firecrawl.secretId,
+  credentialIds: [firecrawl.secretId],
+};
+const check = {
+  action: "check",
+  secretId: github.secretId,
+  credentialIds: [github.secretId, firecrawl.secretId],
+};
+const cloudflare = {
+  name: "Cloudflare read token",
+  secretId: "82b1a821-b922-429f-9129-be6fbea4dc7d",
+};
+const catalog = { secrets: [cloudflare, firecrawl, github], entries: [search, check] };
+
+test("secret buttons show names by default, including credentials without an action", () => {
+  expect(secretButtonRows(catalog, [], undefined, "")).toEqual([
+    { secret: cloudflare, available: [], active: [], requested: false, configured: false },
+    {
+      secret: firecrawl,
+      available: [search, check],
+      active: [],
+      requested: false,
+      configured: true,
+    },
+    { secret: github, available: [check], active: [], requested: false, configured: true },
+  ]);
+  expect(
+    secretButtonRows(catalog, [], undefined, "  CLOUDflare  ").map((row) => row.secret),
+  ).toEqual([cloudflare]);
+  expect(
+    secretButtonRows(catalog, [], undefined, github.secretId).map((row) => row.secret),
+  ).toEqual([github]);
 });
 
-test("unconfigured Cloudflare and other secrets are discoverable by name only", () => {
-  const cloudflare = { name: "Cloudflare read token", secretId: "fixture-id", actions: [] };
-  const configured = {
-    name: "Cloudflare worker token",
-    secretId: "worker-id",
-    actions: ["deploy"],
-  };
-  const other = { ...github, actions: [] };
-  const secrets = [cloudflare, configured, other];
-  expect(unconfiguredSecretMatches(secrets, "  CLOUDFLARE ")).toEqual([cloudflare]);
-  expect(unconfiguredSecretMatches(secrets, "github")).toEqual([other]);
-  expect(unconfiguredSecretMatches(secrets, cloudflare.secretId)).toEqual([]);
-  expect(unconfiguredSecretMatches(secrets, " ")).toEqual([]);
+test("an unconfigured secret can be found by ID and its name appended without replacing text", () => {
+  const [row] = secretButtonRows({ ...catalog, entries: [] }, [], undefined, "BEA4DC7D");
+  expect(row.secret).toEqual(cloudflare);
+  expect(row.configured).toBe(false);
+  expect(appendServiceName("Use this record:", row.secret.name)).toBe(
+    `Use this record: ${cloudflare.name}`,
+  );
+});
+
+test("a manual approval counts as on; pending actions and used approvals cannot be turned on again from the secret row", () => {
+  expect(secretButtonRows(catalog, [search], check.action, "firecrawl")).toEqual([
+    { secret: firecrawl, available: [], active: [search], requested: true, configured: true },
+  ]);
+  expect(secretButtonRows(catalog, [{ ...search, used: true }], undefined, "firecrawl")).toEqual([
+    { secret: firecrawl, available: [check], active: [], requested: false, configured: true },
+  ]);
+  expect(
+    secretButtonRows(catalog, [{ ...search, secretId: github.secretId }], undefined, "firecrawl")[0]
+      .available,
+  ).toEqual([search, check]);
+});
+
+test("row off control targets every unused action with its original credential ID", () => {
+  const [row] = secretButtonRows(catalog, [search, check], search.action, "firecrawl");
+  expect(row.active).toEqual([search, check]);
+  expect(row.requested).toBe(true);
+  expect(row.available).toEqual([]);
 });

@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { BitwardenActions } from "../server/bitwarden.js";
 import { bitwardenAgentTools } from "../server/bitwarden-tools.js";
 import { Approvals } from "../server/approvals.js";
+import { keywordOverviewUrl } from "../server/keyword-research.js";
 import { sealBytes } from "../shared/sealing.js";
 import { TokenSubmissions } from "../server/token-submissions.js";
 import type { AgentToolContext } from "@getpaseo/plugin/server";
@@ -121,7 +122,7 @@ test("the picker gets eligible names and IDs without credential fields; grants a
   expect(JSON.stringify(catalog)).not.toMatch(/fake-(machine|service)-token/);
   const [list, run] = bitwardenAgentTools(approvals);
   expect(await run.execute(choice, context("chat-a"))).toEqual({
-    text: "No usable approval for this action in this chat. Approve it in the Bitwarden composer picker.",
+    text: "No usable approval for this action in this chat. Use bitwarden_request_approval to request this action in the Secrets picker.",
     isError: true,
   });
   const approved = approvals.add("chat-a", choice, await actions.eligible(choice));
@@ -257,7 +258,7 @@ test("saved machine tokens are sealed, validated before storage and clear pendin
     .complete(ticket.id, envelope, async () => ({}))
     .catch((error: Error) => error.message);
   expect(replay).toBe(
-    "Could not save the machine access token. Check the token, bws configuration, and host credential store.",
+    "Could not save the machine access token. Check the token and the host’s bws configuration.",
   );
   submissions.close();
 });
@@ -498,6 +499,9 @@ test("approving resumes the exact waiting tool once, without using unrelated app
   expect((await ask.execute({ action: "health" }, context("chat-a"))).isError).toBe(true);
   expect(() => approvals.approveRequest("chat-b", id, choice, revision)).toThrow();
   expect(() => approvals.approveRequest("chat-a", id, other, revision)).toThrow();
+  expect(() =>
+    approvals.approveRequest("chat-a", id, { ...choice, secretId: usernameId }, revision),
+  ).toThrow();
   expect(() => approvals.add("chat-a", choice, revision)).toThrow();
   expect((await run.execute(choice, context("chat-a"))).isError).toBe(true);
   expect(request).not.toHaveBeenCalled();
@@ -510,6 +514,49 @@ test("approving resumes the exact waiting tool once, without using unrelated app
     approvals: [expect.objectContaining(other)],
   });
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+test("a retry with an unrelated Bitwarden ID fails before approval or dispatch", async () => {
+  const { actions, approvals, directory, cli, request } = await fixture(undefined, undefined, true);
+  const action = "dataforseo-keyword-overview";
+  const unrelatedId = "82b1a821-b922-429f-9129-be6fbea4dc7d";
+  await writeFile(
+    path.join(directory, "actions.json"),
+    JSON.stringify({
+      cli,
+      actions: {
+        [action]: {
+          secretId,
+          url: keywordOverviewUrl,
+          method: "POST",
+          auth: { type: "dataforseo-keyword-overview", usernameSecretId: usernameId },
+        },
+      },
+    }),
+  );
+  const [, run, ask] = bitwardenAgentTools(approvals);
+  const wrong = { action, secretId: unrelatedId };
+  const mismatch = {
+    text: "Record doesn't authenticate DataForSEO.",
+    isError: true,
+  };
+  expect(await run.execute(wrong, context("chat-a"))).toEqual(mismatch);
+  expect(await ask.execute(wrong, context("chat-a"))).toEqual(mismatch);
+  expect(approvals.pendingAgents()).toEqual({ agentIds: [] });
+  expect(request).not.toHaveBeenCalled();
+
+  expect(await run.execute({ action, secretId: usernameId }, context("chat-a"))).toEqual({
+    text: expect.stringContaining("secondary credential"),
+    isError: true,
+  });
+  const result = ask.execute({ action, secretId: usernameId }, context("chat-a"));
+  await vi.waitFor(() => expect(approvals.pendingAgents()).toEqual({ agentIds: ["chat-a"] }));
+  expect(request).not.toHaveBeenCalled();
+  const { id } = approvals.list("chat-a").request!;
+  expect(approvals.deny("chat-a", id)).toBe(true);
+  expect((await result).structuredContent).toEqual({ action, status: "denied" });
+  expect(request).not.toHaveBeenCalled();
+  expect(await actions.eligible({ action, secretId })).toEqual(expect.any(String));
 });
 
 test("denial unblocks the agent without a request, and stale clicks cannot approve a new call", async () => {
@@ -615,4 +662,180 @@ test("connection status verifies the saved token without returning metadata", as
   await expect(actions.connectionStatus()).resolves.toEqual({ connected: false });
   token.value = "invalid-fixture-token";
   await expect(actions.connectionStatus()).rejects.toThrow("Bitwarden operation unavailable");
+});
+
+const dynamicSearch = {
+  secretId,
+  url: "https://api.firecrawl.dev/v2/search",
+  method: "POST",
+  auth: { type: "firecrawl-search", queryFromRequest: true },
+};
+const dynamicChoice = { secretId, action: "firecrawl-search" };
+
+async function searchFixture() {
+  const setup = await fixture();
+  const configure = (action = dynamicSearch) =>
+    writeFile(
+      path.join(setup.directory, "actions.json"),
+      JSON.stringify({
+        cli: setup.cli,
+        actions: {
+          [dynamicChoice.action]: {
+            ...action,
+            aliases: ["web research"],
+            description: "Search the web.",
+          },
+          preset: {
+            ...dynamicSearch,
+            auth: { type: "firecrawl-search", query: "private preset text" },
+          },
+          hidden: { ...dynamicSearch, secretId: usernameId },
+        },
+      }),
+    );
+  await configure();
+  return { ...setup, configure };
+}
+
+test("discovery matches service, aliases, and credential names without exposing IDs or preset inputs", async () => {
+  const { approvals, request, token } = await searchFixture();
+  const [, , , find] = bitwardenAgentTools(approvals);
+  const results = await find.execute({ lookup: "Firecrawl" }, context("chat"));
+  expect(results.structuredContent).toEqual({
+    status: "matched",
+    truncated: false,
+    matches: [
+      {
+        action: dynamicChoice.action,
+        service: "Firecrawl",
+        method: "POST",
+        description: "Search the web.",
+        inputs: [{ name: "query", type: "string", required: true, maxLength: 500 }],
+      },
+      {
+        action: "preset",
+        service: "Firecrawl",
+        method: "POST",
+        description: expect.any(String),
+        inputs: [],
+      },
+    ],
+  });
+  for (const lookup of ["FIRECRAWL_SEARCH", "Web Research", "Service health"]) {
+    expect((await find.execute({ lookup }, context("chat"))).structuredContent).toMatchObject({
+      status: "matched",
+    });
+  }
+  expect(
+    (await find.execute({ lookup: "Firecrawl", secretId: usernameId }, context("chat")))
+      .structuredContent,
+  ).toEqual({ status: "no_match", matches: [], truncated: false });
+  expect(JSON.stringify(results)).not.toContain(secretId);
+  expect(JSON.stringify(results)).not.toContain("private preset text");
+  expect(JSON.stringify(results)).not.toContain(fakeServiceToken);
+  expect(request).not.toHaveBeenCalled();
+  expect(approvals.pendingAgents()).toEqual({ agentIds: [] });
+  token.value = "";
+  expect(
+    (await find.execute({ lookup: "Firecrawl" }, context("chat"))).structuredContent,
+  ).toMatchObject({ status: "not_connected" });
+});
+
+test("the exact reviewed Firecrawl query is sent only after one-use approval", async () => {
+  const { actions, approvals, request } = await searchFixture();
+  const [, run, ask] = bitwardenAgentTools(approvals);
+  const query = "Paseo secret manager plugin naming ideas";
+  const action = dynamicChoice.action;
+  expect((await ask.execute({ action }, context("chat"))).text).toMatch(/requires a search query/);
+  expect(
+    (await ask.execute({ action: "preset", inputs: { query } }, context("chat"))).text,
+  ).toMatch(/does not accept a custom query/);
+  expect(
+    ask.input.safeParse({ action, inputs: { query, url: "https://untrusted.example" } }).success,
+  ).toBe(false);
+  expect(ask.input.safeParse({ action, inputs: { query: "x".repeat(501) } }).success).toBe(false);
+  expect(ask.input.safeParse({ action, inputs: { query: "bad\u202einput" } }).success).toBe(false);
+  await expect(actions.eligible(dynamicChoice)).rejects.toThrow();
+  const pending = ask.execute({ action, inputs: { query } }, context("chat"));
+  await vi.waitFor(() =>
+    expect(approvals.list("chat").request).toMatchObject({ inputs: { query } }),
+  );
+  const review = approvals.list("chat").request!;
+  const catalog = await actions.catalog();
+  expect(catalog.entries.find((entry) => entry.action === action)).toMatchObject({
+    queryFromRequest: true,
+    revision: review.revision,
+  });
+  const altered = await actions.eligible(
+    dynamicChoice,
+    { query: "different query" },
+    review.revision,
+  );
+  expect(() => approvals.approveRequest("chat", review.id, dynamicChoice, altered)).toThrow();
+  expect((await run.execute(dynamicChoice, context("chat"))).isError).toBe(true);
+  expect(request).not.toHaveBeenCalled();
+  const approved = await actions.eligible(dynamicChoice, { query }, review.revision);
+  request.mockResolvedValueOnce(Response.json({ success: true, data: { web: [] } }));
+  approvals.approveRequest("chat", review.id, dynamicChoice, approved);
+  expect((await pending).structuredContent).toEqual({ action, status: 200, results: [] });
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    dynamicSearch.url,
+    expect.objectContaining({
+      method: "POST",
+      redirect: "error",
+      body: JSON.stringify({ query, limit: 10, sources: ["web"] }),
+    }),
+  );
+  expect((await run.execute(dynamicChoice, context("chat"))).isError).toBe(true);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test("a pending Firecrawl tool expires before the host timeout without sending the query", async () => {
+  const { actions, approvals, request } = await searchFixture();
+  const [, , ask] = bitwardenAgentTools(approvals);
+  const action = dynamicChoice.action;
+  const inputs = { query: 'Paseo "Secret Pass" naming conflicts' };
+  const started = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(started);
+  try {
+    const pending = ask.execute({ action, inputs }, context("chat"));
+    await vi.waitFor(() => expect(approvals.list("chat").request).not.toBeNull());
+    const review = approvals.list("chat").request!;
+    expect(review.expiresAt).toBe(started + 4 * 60_000);
+    expect(review.inputs).toEqual(inputs);
+    const target = await actions.eligible(dynamicChoice, inputs, review.revision);
+    clock.mockReturnValue(review.expiresAt);
+    expect(() => approvals.approveRequest("chat", review.id, dynamicChoice, target)).toThrow();
+    await expect(pending).resolves.toEqual({
+      text: expect.stringContaining("No request was sent"),
+      structuredContent: { action, status: "expired" },
+    });
+    expect(approvals.pendingAgents()).toEqual({ agentIds: [] });
+    expect(approvals.list("chat").approvals).toEqual([]);
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("a denied query or changed configuration never sends the proposed search", async () => {
+  const { actions, approvals, request, configure } = await searchFixture();
+  const inputs = { query: "naming research" };
+  const ask = () => approvals.request("chat", dynamicChoice.action, signal, undefined, inputs);
+  const review = async () => {
+    await vi.waitFor(() => expect(approvals.list("chat").request).not.toBeNull());
+    return approvals.list("chat").request!;
+  };
+  const denied = ask();
+  expect(approvals.deny("chat", (await review()).id)).toBe(true);
+  await expect(denied).resolves.toMatchObject({ status: "denied" });
+  const stale = ask();
+  const { id, revision } = await review();
+  const target = await actions.eligible(dynamicChoice, inputs, revision);
+  // Simulate a host edit between the approval eligibility check and dispatch.
+  await configure({ ...dynamicSearch, auth: { ...dynamicSearch.auth, queryFromRequest: false } });
+  await expect(actions.eligible(dynamicChoice, inputs, revision)).rejects.toThrow();
+  approvals.approveRequest("chat", id, dynamicChoice, target);
+  await expect(stale).rejects.toThrow("Bitwarden operation unavailable");
+  expect(request).not.toHaveBeenCalled();
 });
