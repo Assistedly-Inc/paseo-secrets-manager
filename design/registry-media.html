@@ -188,7 +188,7 @@
     const key = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M11 12 21 2m-4 4 3 3m-6 0 3 3"/></svg>`;
     const shield = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/></svg>`;
     document.querySelector("#artwork").innerHTML = `
-      <header><div class="lockup"><img src="../assets/icon.png" alt="">Paseo Secret Pass</div><span class="meta">Bitwarden Secrets Manager</span></header>
+      <header><div class="lockup"><img src="../assets/icon.png" alt="">Paseo Secret Pass</div><span class="meta">Secrets Manager</span></header>
       <div class="layout">
         <section>
           ${
@@ -200,7 +200,7 @@
         <section class="panel" aria-label="Illustrative Paseo chat">
           <div class="bar"><span class="lockup">${key} Secrets</span><span class="state">${result ? "Request complete" : "Approval needed"}</span></div>
           <div class="inner">
-            <div><p class="who">${result ? "YOU" : "YOUR CHAT DRAFT"}</p><p>Check access using <span class="record-name">GitHub API token</span>.</p><p class="name-note">Bitwarden secret name only · No token value</p></div>
+            <div><p class="who">${result ? "YOU" : "YOUR CHAT DRAFT"}</p><p>Check access using <span class="record-name">GitHub API token</span>.</p><p class="name-note">Secret name only · No token value</p></div>
             ${
               result
                 ? `<div><p class="who">AGENT</p><p>GitHub authentication succeeded.</p></div><div class="card"><strong>HTTP 200 OK</strong><span class="detail">Approved action · GitHub API access</span></div>`
