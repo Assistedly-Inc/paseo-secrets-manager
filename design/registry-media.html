@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Paseo Secret Pass · Listing artwork</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #f4faf8;
+      --muted: #b5c8c3;
+      --green: #c8fc96;
+      --line: #3a5149;
+      font:
+        22px/1.35 -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: #101e1a;
+    }
+    main {
+      width: 1200px;
+      height: 675px;
+      padding: 56px 58px;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      background:
+        radial-gradient(ellipse at 92% 4%, #2a4739 0%, transparent 61%),
+        radial-gradient(ellipse at 0% 100%, #193527 0%, transparent 52%), #101e1a;
+    }
+    header,
+    footer,
+    .lockup,
+    .bar,
+    .buttons {
+      display: flex;
+      align-items: center;
+    }
+    header,
+    footer,
+    .bar {
+      justify-content: space-between;
+    }
+    .lockup {
+      gap: 13px;
+      font-weight: 730;
+      font-size: 27px;
+    }
+    .lockup img {
+      width: 44px;
+      height: 44px;
+      border-radius: 11px;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 17px;
+      font-weight: 730;
+      text-transform: uppercase;
+      letter-spacing: 0.085em;
+    }
+    .layout {
+      display: grid;
+      align-items: center;
+      grid-template-columns: 1fr 1fr;
+      gap: 38px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 68px;
+      line-height: 1.02;
+      letter-spacing: -0.06em;
+      font-weight: 830;
+    }
+    h1 span {
+      display: block;
+      color: var(--green);
+    }
+    .lead {
+      margin: 24px 0 0;
+      font-size: 25px;
+      color: var(--muted);
+      max-width: 420px;
+    }
+    .panel {
+      min-width: 0;
+      background: #131e1b;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      box-shadow: 0 24px 55px #0006;
+    }
+    .bar {
+      padding: 16px 21px;
+      background: #1d2d27;
+      border-bottom: 1px solid var(--line);
+    }
+    .bar .lockup {
+      font-size: 23px;
+      gap: 9px;
+    }
+    svg {
+      width: 23px;
+      height: 23px;
+      color: var(--green);
+      flex: none;
+    }
+    .state {
+      color: var(--green);
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .inner {
+      padding: 19px 21px 21px;
+      display: grid;
+      gap: 16px;
+    }
+    p {
+      margin: 0;
+    }
+    .who {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    .card {
+      background: #1a2823;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 15px 16px;
+    }
+    .detail {
+      display: block;
+      font-size: 18px;
+      margin-top: 4px;
+      color: var(--muted);
+    }
+    code.detail {
+      white-space: nowrap;
+      color: var(--ink);
+    }
+    .buttons {
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .button {
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-weight: 720;
+      font-size: 21px;
+      border: 1px solid var(--line);
+    }
+    .primary {
+      background: var(--green);
+      border-color: var(--green);
+      color: #172416;
+    }
+    footer {
+      gap: 24px;
+      font-weight: 680;
+      color: var(--muted);
+      font-size: 20px;
+    }
+    footer .trust {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--ink);
+    }
+  </style>
+  <main id="artwork"></main>
+  <script>
+    const result = location.hash === "#result";
+    const key = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M11 12 21 2m-4 4 3 3m-6 0 3 3"/></svg>`;
+    const shield = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/></svg>`;
+    document.querySelector("#artwork").innerHTML = `
+      <header><div class="lockup"><img src="../assets/icon.png" alt="">Paseo Secret Pass</div><span class="meta">Bitwarden Secrets Manager</span></header>
+      <div class="layout">
+        <section>
+          ${
+            result
+              ? `<h1>Get the result.<span>Not the token.</span></h1><p class="lead">Paseo sends the approved request. Your agent sees the HTTP status, not the credential.</p>`
+              : `<h1>Approve once.<span>Keep credentials</span><span>out of chat.</span></h1><p class="lead">Review the exact destination before Paseo uses your saved credential.</p>`
+          }
+        </section>
+        <section class="panel" aria-label="Illustrative Paseo chat">
+          <div class="bar"><span class="lockup">${key} Secrets</span><span class="state">${result ? "Request complete" : "Approval needed"}</span></div>
+          <div class="inner">
+            <div><p class="who">YOU</p><p>Check my GitHub API access.</p></div>
+            ${
+              result
+                ? `<div><p class="who">AGENT</p><p>GitHub returned HTTP 200.</p></div><div class="card"><strong>Approved</strong><span class="detail">GitHub API token · github-access-check</span><span class="detail">HTTP 200</span></div>`
+                : `<div class="card"><strong>Check GitHub API access</strong><code class="detail">GET https://api.github.com/user</code><span class="detail">GitHub API token · Bitwarden</span><div class="buttons"><span class="button primary">Approve once</span><span class="button">Deny</span></div></div>`
+            }
+          </div>
+        </section>
+      </div>
+      <footer><span class="trust">${shield} One configured action · This chat only</span><span>Illustrative demo</span></footer>`;
+  </script>
+</html>
