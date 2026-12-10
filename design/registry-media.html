@@ -128,6 +128,15 @@
       color: var(--muted);
       margin-bottom: 3px;
     }
+    .record-name {
+      color: var(--green);
+      font-weight: 750;
+    }
+    .name-note {
+      color: var(--muted);
+      font-size: 17px;
+      margin-top: 5px;
+    }
     .card {
       background: #1a2823;
       border: 1px solid var(--line);
@@ -191,11 +200,11 @@
         <section class="panel" aria-label="Illustrative Paseo chat">
           <div class="bar"><span class="lockup">${key} Secrets</span><span class="state">${result ? "Request complete" : "Approval needed"}</span></div>
           <div class="inner">
-            <div><p class="who">YOU</p><p>Check my GitHub API access.</p></div>
+            <div><p class="who">${result ? "YOU" : "YOUR CHAT DRAFT"}</p><p>Check access using <span class="record-name">GitHub API token</span>.</p><p class="name-note">Bitwarden secret name only · No token value</p></div>
             ${
               result
-                ? `<div><p class="who">AGENT</p><p>GitHub returned HTTP 200.</p></div><div class="card"><strong>Approved</strong><span class="detail">GitHub API token · github-access-check</span><span class="detail">HTTP 200</span></div>`
-                : `<div class="card"><strong>Check GitHub API access</strong><code class="detail">GET https://api.github.com/user</code><span class="detail">GitHub API token · Bitwarden</span><div class="buttons"><span class="button primary">Approve once</span><span class="button">Deny</span></div></div>`
+                ? `<div><p class="who">AGENT</p><p>GitHub authentication succeeded.</p></div><div class="card"><strong>HTTP 200 OK</strong><span class="detail">Approved action · GitHub API access</span></div>`
+                : `<div class="card"><strong>Check GitHub API access</strong><code class="detail">GET https://api.github.com/user</code><div class="buttons"><span class="button primary">Approve once</span><span class="button">Deny</span></div></div>`
             }
           </div>
         </section>
