@@ -40,6 +40,7 @@ export function ActionRow({
   const primaryLabel = basic ? "Password:" : "Primary credential:";
   const secondaryLabel = basic ? "Login:" : "Secondary credential:";
   const query = requestedQuery ?? entry.query;
+  const showDetailsLabel = query ? "Review search query" : "View action details";
   const canApprove = !entry.queryFromRequest || Boolean(requested && requestedQuery);
   return (
     <View style={{ gap: 4 }}>
@@ -55,7 +56,6 @@ export function ActionRow({
       <Text style={foreground}>
         {entry.action} · {actionTitle(entry)}
       </Text>
-      <Text style={muted}>{actionDescription(entry)}</Text>
       <Text selectable style={foreground}>
         {entry.method} {entry.url}
       </Text>
@@ -63,21 +63,22 @@ export function ActionRow({
       {entry.keywords && (
         <Text style={foreground}>U.S. English keywords: {entry.keywords.join(", ")}</Text>
       )}
-      {query && (
-        <Text selectable style={foreground}>
-          {requestedQuery ? "Search to send to Firecrawl:" : "Configured search:"} {query}
-        </Text>
-      )}
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: details }}
         onPress={() => setDetails(!details)}
         style={{ minHeight: 32, justifyContent: "center" }}
       >
-        <Text style={foreground}>{details ? "Hide action details" : "View action details"}</Text>
+        <Text style={foreground}>{details ? "Hide action details" : showDetailsLabel}</Text>
       </Pressable>
       {details && (
         <View style={{ gap: 4 }}>
+          <Text style={muted}>{actionDescription(entry)}</Text>
+          {query && (
+            <Text selectable style={foreground}>
+              Search query: {query}
+            </Text>
+          )}
           <Text selectable style={foreground}>
             Authentication: {entry.auth}
           </Text>

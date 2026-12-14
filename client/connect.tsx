@@ -66,7 +66,6 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
   const matches = (secrets ?? []).filter(({ name, secretId }) =>
     `${name} ${secretId}`.toLowerCase().includes(filter),
   );
-  const choice = secrets?.find(({ secretId }) => secretId === selected);
 
   return (
     <View style={{ gap: 12 }}>
@@ -136,46 +135,38 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
                 ]}
               />
               {matches.length === 0 ? <Text style={muted}>No matching secrets.</Text> : null}
-              {matches.slice(0, limit).map(({ secretId, name, actions }) => {
-                const active = secretId === selected;
-                const hint = actions.length ? `used by ${actions.join(", ")}` : "";
-                return (
-                  <Pressable
-                    key={secretId}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: active, disabled: busy }}
-                    disabled={busy}
-                    onPress={() => setSelected(secretId)}
-                    style={{
-                      borderWidth: 1,
-                      borderRadius: 8,
-                      padding: 10,
-                      gap: 2,
-                      borderColor: active ? theme.colors.accent : theme.colors.border,
-                      backgroundColor: active ? theme.colors.surface2 : theme.colors.surface1,
-                    }}
-                  >
-                    <Text style={foreground}>
-                      {active ? "✓ " : ""}
-                      {name}
-                    </Text>
-                    <Text style={muted}>
-                      …{secretId.slice(-8)}
-                      {hint && ` · ${hint}`}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+              <View style={{ gap: 3 }}>
+                {matches.slice(0, limit).map(({ secretId, name }) => {
+                  const active = secretId === selected;
+                  const label = name.trim() || "Unnamed secret";
+                  return (
+                    <Pressable
+                      key={secretId}
+                      accessibilityRole="radio"
+                      accessibilityLabel={label}
+                      accessibilityState={{ checked: active, disabled: busy }}
+                      disabled={busy}
+                      onPress={() => setSelected(secretId)}
+                      style={{
+                        borderWidth: 1,
+                        borderRadius: 6,
+                        paddingHorizontal: 8,
+                        minHeight: 34,
+                        justifyContent: "center",
+                        borderColor: active ? theme.colors.accent : theme.colors.border,
+                        backgroundColor: active ? theme.colors.surface2 : theme.colors.surface1,
+                      }}
+                    >
+                      <Text numberOfLines={1} ellipsizeMode="tail" style={foreground}>
+                        {active ? "✓ " : ""}
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
               {matches.length > limit ? (
                 <Button title="Show more" onPress={() => setLimit(limit + shown)} />
-              ) : null}
-              {choice ? (
-                <Text accessibilityLiveRegion="polite" style={foreground}>
-                  Selected: {choice.name}
-                  {choice.actions.length > 0
-                    ? ". Review configured actions from Secrets & sign-in in a chat."
-                    : ""}
-                </Text>
               ) : null}
             </>
           )}

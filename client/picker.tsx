@@ -228,7 +228,7 @@ function Picker({
         offerService(service);
       } else if (status === "consent_opened") {
         setMessage(
-          `Finish signing in to ${service} in the host browser, then select Sign in to ${service} again here to check the connection.`,
+          `Finish signing in to ${service} in the host browser, then select ${service} again here to check the connection.`,
         );
       } else {
         setMessage(
@@ -714,7 +714,7 @@ function SecretButtons({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const muted = { color: theme.colors.foregroundMuted };
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: 3 }}>
       {!secrets.length && (
         <Text style={muted}>{searching ? "No matching secrets." : "No accessible secrets."}</Text>
       )}

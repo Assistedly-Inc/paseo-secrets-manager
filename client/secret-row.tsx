@@ -41,68 +41,62 @@ export function SecretRow({
   const isOn = active.length > 0;
   const status = secretStatus(active.length, available.length, requested, configured);
   const highlight = isOn ? theme.colors.statusSuccess : theme.colors.foreground;
-  const title = (
-    <View style={{ flex: 1, gap: 2 }}>
-      <SecretNameLink
-        name={name}
-        color={isOn ? highlight : theme.colors.accent}
-        disabled={busy}
-        onAddName={onAddName}
-      />
-      {status && (
-        <Text style={{ color: isOn ? highlight : theme.colors.foregroundMuted }}>{status}</Text>
-      )}
-    </View>
-  );
   let borderColor = expanded ? theme.colors.accent : theme.colors.border;
   if (isOn) borderColor = theme.colors.statusSuccess;
   return (
-    <View style={{ gap: 6 }}>
-      <View
-        style={{
-          padding: 10,
-          minHeight: 44,
-          borderWidth: 1,
-          borderRadius: 8,
-          borderColor,
-          backgroundColor: isOn ? theme.colors.surface2 : theme.colors.surface1,
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          {title}
-          {configured && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Actions for ${label}`}
-              accessibilityState={{ expanded }}
-              onPress={onToggle}
-              style={{
-                minWidth: 36,
-                minHeight: 44,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Text accessible={false} style={{ color: theme.colors.foregroundMuted }}>
-                {expanded ? "▾" : "▸"}
-              </Text>
-            </Pressable>
-          )}
-          {isOn && <OffButton label={label} theme={theme} disabled={busy} onPress={onRevoke} />}
-        </View>
-        {configured && expanded && (
-          <SecretDetails
-            requested={requested}
-            isOn={isOn}
-            available={available}
-            theme={theme}
-            busy={busy}
-            onApprove={onApprove}
+    <View
+      style={{
+        paddingHorizontal: 8,
+        borderWidth: 1,
+        borderRadius: 6,
+        borderColor,
+        backgroundColor: isOn ? theme.colors.surface2 : theme.colors.surface1,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <SecretNameLink
+            name={name}
+            color={isOn ? highlight : theme.colors.accent}
+            disabled={busy}
             onAddName={onAddName}
-            credentialNames={credentialNames}
+            compact
           />
+        </View>
+        {configured && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Actions for ${label}`}
+            accessibilityHint={status ?? undefined}
+            accessibilityState={{ expanded }}
+            onPress={onToggle}
+            hitSlop={2}
+            style={{
+              minWidth: 40,
+              minHeight: 36,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Text accessible={false} style={{ color: theme.colors.foregroundMuted }}>
+              {expanded ? "▾" : "▸"}
+            </Text>
+          </Pressable>
         )}
+        {isOn && <OffButton label={label} theme={theme} disabled={busy} onPress={onRevoke} />}
       </View>
+      {configured && expanded && (
+        <SecretDetails
+          requested={requested}
+          isOn={isOn}
+          available={available}
+          theme={theme}
+          busy={busy}
+          onApprove={onApprove}
+          onAddName={onAddName}
+          credentialNames={credentialNames}
+        />
+      )}
     </View>
   );
 }
@@ -171,7 +165,7 @@ function SecretDetails({
   const muted = { color: theme.colors.foregroundMuted };
   const green = theme.colors.statusSuccess;
   return (
-    <View style={{ gap: 10, paddingTop: 8 }}>
+    <View style={{ gap: 10, paddingVertical: 8 }}>
       {requested && <Text style={muted}>Review the pending request above.</Text>}
       {!available.length && !isOn && !requested && (
         <Text style={muted}>

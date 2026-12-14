@@ -121,13 +121,10 @@ export const saveMachineToken = defineRpc({
   output: z.object({ accessible: z.number().int(), secrets: secretRows }).strict(),
 });
 
-export const oneCliProviders = defineRpc({
+export const signInOptions = defineRpc({
   name: "bitwarden.authentication.providers",
   input: z.object({}).strict(),
-  output: z.discriminatedUnion("status", [
-    z.object({ status: z.literal("ready"), providers: z.array(providers) }),
-    z.object({ status: z.literal("unavailable") }),
-  ]),
+  output: z.object({ providers: z.array(providers), zapierConfigured: z.boolean() }),
 });
 
 export const launchAuthentication = defineRpc({

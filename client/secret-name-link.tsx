@@ -6,11 +6,13 @@ export function SecretNameLink({
   color,
   disabled,
   onAddName,
+  compact = false,
 }: {
   name: string;
   color: string;
   disabled: boolean;
   onAddName(name: string): void;
+  compact?: boolean;
 }) {
   if (!name.trim()) return <Text style={{ color }}>Unnamed secret</Text>;
   return (
@@ -21,9 +23,16 @@ export function SecretNameLink({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={() => onAddName(name)}
-      style={{ alignSelf: "flex-start", maxWidth: "100%", minHeight: 32, justifyContent: "center" }}
+      style={{
+        alignSelf: "flex-start",
+        maxWidth: "100%",
+        minHeight: compact ? 32 : 36,
+        justifyContent: "center",
+      }}
     >
       <Text
+        numberOfLines={compact ? 1 : undefined}
+        ellipsizeMode="tail"
         style={{
           color,
           fontWeight: "600",

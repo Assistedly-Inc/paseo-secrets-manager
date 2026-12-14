@@ -7,7 +7,7 @@ import {
   connectionStatus,
   denyRequest,
   launchAuthentication,
-  oneCliProviders,
+  signInOptions,
   pendingRequests,
   listApprovals,
   listSecrets,
@@ -16,6 +16,7 @@ import {
   zapierSignIn,
 } from "./shared/contracts.js";
 import { appAuthenticationTool, signInWithZapier } from "./server/app-authentication.js";
+import { readConnectionToken } from "./server/app-connection-mcp.js";
 import { Approvals } from "./server/approvals.js";
 import { BitwardenActions, unavailable } from "./server/bitwarden.js";
 import { bitwardenAgentTools } from "./server/bitwarden-tools.js";
@@ -51,13 +52,15 @@ const contribute: PluginServerContribution = (server) => {
   });
   server.handle(connectionStatus, () => actions.connectionStatus());
   server.handle(catalog, () => actions.catalog());
-  server.handle(oneCliProviders, async () => {
-    try {
-      const available = await listOneCliProviders(directory, lifetime.signal);
-      return { status: "ready" as const, providers: available };
-    } catch {
-      return { status: "unavailable" as const };
-    }
+  server.handle(signInOptions, async () => {
+    const [available, zapierConfigured] = await Promise.all([
+      listOneCliProviders(directory, lifetime.signal).catch(() => []),
+      readConnectionToken(directory).then(
+        () => true,
+        () => false,
+      ),
+    ]);
+    return { providers: available, zapierConfigured };
   });
   server.handle(zapierSignIn, (input) => signInWithZapier(directory, input, lifetime.signal));
   server.handle(launchAuthentication, async ({ provider }) => {
