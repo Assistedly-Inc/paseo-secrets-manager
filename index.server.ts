@@ -13,6 +13,7 @@ import {
   revoke,
   saveMachineToken,
 } from "./shared/contracts.js";
+import { appAuthenticationTool } from "./server/app-authentication.js";
 import { Approvals } from "./server/approvals.js";
 import { BitwardenActions, unavailable } from "./server/bitwarden.js";
 import { bitwardenAgentTools } from "./server/bitwarden-tools.js";
@@ -98,6 +99,7 @@ const contribute: PluginServerContribution = (server) => {
   });
   const tools = [
     ...bitwardenAgentTools(approvals),
+    appAuthenticationTool(directory, lifetime.signal),
     defineAgentTool({
       name: "onecli_login",
       description:

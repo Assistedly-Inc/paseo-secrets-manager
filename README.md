@@ -69,6 +69,12 @@ For credential use, configure an HTTPS action and approve it separately in the c
 
 Verify with `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm test`. Tests use fixtures instead of a live account.
 
+## Sign in to an app from chat
+
+In an interactive chat, say **“Sign in to Microsoft Outlook.”** If the app isn’t already connected, select **Click to authenticate** and review the permission request in your browser. If you name a broad service such as Microsoft, the assistant asks which app you mean. After approving, you can ask **“Check whether Microsoft Outlook is connected.”** No password, token, or verification code belongs in chat. Connecting an app does not grant a chat access or enable app actions.
+
+This feature needs one-time setup by the host administrator. provision a Streamable HTTP MCP server in **agentic** mode for the intended user, then store its connection token on the Paseo daemon host in `$PASEO_HOME/plugin-state/bitwarden/app-connection.json` (`PASEO_HOME` defaults to `~/.paseo`). The file should contain `{"token":"<connection token>"}`, be owned by the daemon user, and have mode `0600`. Use a separate server and token per user; do not share a daemon configured with a personal connection across untrusted users. The plugin sends the credential only to its fixed backend, never returns it to chat, never enables app actions, and never stores the app’s OAuth tokens. The browser may identify the service that manages the connection as part of its normal consent screen.
+
 ## Sign in through OneCLI
 
 In the **Secrets** picker, use the **Authenticate** icon beside a recognized Google app or GitHub entry to launch browser sign-in. Names such as `Google Drive`, `GOOGLE_DOCS_ACCESS_TOKEN`, and `GitHub OAuth` use their matching OneCLI provider; `Google` uses Gmail. Unsupported labels do not get a sign-in icon, and neither vault labels nor secret values supply a browser URL. After completing browser consent, use its **Authenticate** icon again to confirm the connection.
