@@ -6,21 +6,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { listSecrets } from "../shared/contracts.js";
-import { loginProvider, serviceNames } from "../shared/services.js";
 import { MachineTokenDialog } from "./token-form.js";
 
 type Secrets = NonNullable<z.output<typeof listSecrets.output>["secrets"]>;
 const shown = 50;
-
-function secretHint(provider: ReturnType<typeof loginProvider>, actions: readonly string[]) {
-  if (provider) return `Authenticate ${serviceNames[provider]} from Secrets in a chat`;
-  return actions.length === 0 ? "" : `used by ${actions.join(", ")}`;
-}
-
-function selectionHint(choice: { name: string; actions: readonly string[] }) {
-  if (loginProvider(choice.name)) return ". Open Secrets in a chat to authenticate.";
-  return choice.actions.length === 0 ? "" : ". Approve it from the Secrets pill in a chat.";
-}
 
 /** Connect screen: paste the machine token once, then pick from the secrets it can see. */
 export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
@@ -149,7 +138,7 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
               {matches.length === 0 ? <Text style={muted}>No matching secrets.</Text> : null}
               {matches.slice(0, limit).map(({ secretId, name, actions }) => {
                 const active = secretId === selected;
-                const hint = secretHint(loginProvider(name), actions);
+                const hint = actions.length ? `used by ${actions.join(", ")}` : "";
                 return (
                   <Pressable
                     key={secretId}
@@ -183,7 +172,9 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
               {choice ? (
                 <Text accessibilityLiveRegion="polite" style={foreground}>
                   Selected: {choice.name}
-                  {selectionHint(choice)}
+                  {choice.actions.length > 0
+                    ? ". Review configured actions from Secrets & sign-in in a chat."
+                    : ""}
                 </Text>
               ) : null}
             </>

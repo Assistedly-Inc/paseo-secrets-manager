@@ -8,8 +8,8 @@ import {
   type PluginButtonContentProps,
 } from "@getpaseo/plugin/client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { Button, Text, View } from "react-native";
+import { ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
+import { Button, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import {
   approve,
@@ -28,6 +28,7 @@ import { serviceNames, type LoginProvider } from "../shared/services.js";
 import { actionTitle } from "./action-copy.js";
 import { appendServiceName } from "./service-draft.js";
 import { ActionRow, type TextColor } from "./action-row.js";
+import { AppSignIn } from "./app-sign-in.js";
 import { OffButton, SecretRow } from "./secret-row.js";
 import { ServiceOffer } from "./service-offer.js";
 import { secretButtonRows } from "./secret-refs.js";
@@ -86,6 +87,7 @@ function Picker({
     setPending(current.request);
   }, []);
   const [query, setQuery] = useState("");
+  const [showAppSignIn, setShowAppSignIn] = useState(false);
   const [refreshing, setRefreshing] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -112,13 +114,14 @@ function Picker({
     };
   }, [agentId, list, requestNotice, updateApprovals]);
 
-  function perform(operation: () => Promise<void>) {
+  function perform(
+    operation: () => Promise<void>,
+    failure = "Bitwarden operation failed. Check the connection or refresh the list.",
+  ) {
     setBusy(true);
     setMessage("");
     void operation()
-      .catch(() =>
-        setMessage("Bitwarden operation failed. Check the connection or refresh the list."),
-      )
+      .catch(() => setMessage(failure))
       .finally(() => setBusy(false));
   }
   const refreshSecrets = useCallback(async () => {
@@ -225,14 +228,14 @@ function Picker({
         offerService(service);
       } else if (status === "consent_opened") {
         setMessage(
-          `Finish signing in to ${service} in the host browser, then use its Authenticate button again to confirm the connection.`,
+          `Finish signing in to ${service} in the host browser, then select Sign in to ${service} again here to check the connection.`,
         );
       } else {
         setMessage(
           `Could not authenticate ${service} from this host. Check the OneCLI connection.`,
         );
       }
-    });
+    }, "Could not start app sign-in. Check OneCLI settings on this Paseo host.");
   }
 
   function approveOnce(
@@ -264,42 +267,20 @@ function Picker({
 
   return (
     <View style={{ gap: 10, width: layout.compact ? undefined : 360, maxWidth: "100%" }}>
-      {result?.connected ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <View
-            accessible={false}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          >
-            <Icon name="Lock" color={theme.colors.foregroundMuted} size={16} />
-          </View>
-          <TextInput
-            accessibilityLabel={secretSearchLabel(result.secrets.length)}
-            placeholder={secretSearchLabel(result.secrets.length)}
-            placeholderTextColor={theme.colors.foregroundMuted}
-            value={query}
-            onChangeText={setQuery}
-            style={[
-              foreground,
-              {
-                flex: 1,
-                minWidth: 0,
-                padding: 8,
-                borderWidth: 1,
-                borderColor: theme.colors.border,
-                borderRadius: 8,
-              },
-            ]}
-          />
-        </View>
-      ) : (
-        <Connection
+      <Text accessibilityRole="header" style={[foreground, { fontWeight: "600" }]}>
+        Secrets &amp; sign-in
+      </Text>
+      <PickerModes theme={theme} showAppSignIn={showAppSignIn} onChange={setShowAppSignIn} />
+      {!showAppSignIn && (
+        <BitwardenSearch
           theme={theme}
           host={host}
           refreshing={refreshing}
           loadError={loadError}
           onRetry={refreshSecrets}
-          onConnected={() => void refreshSecrets()}
+          result={result}
+          query={query}
+          onQueryChange={setQuery}
         />
       )}
       <ActionLists
@@ -310,6 +291,7 @@ function Picker({
         secrets={secrets}
         query={query}
         connected={Boolean(result?.connected)}
+        showAppSignIn={showAppSignIn}
         theme={theme}
         foreground={foreground}
         muted={muted}
@@ -319,7 +301,6 @@ function Picker({
         onApprove={approveOnce}
         onAddSecretName={addSecretName}
         credentialNames={credentialNames}
-        onAuthenticate={launch}
         onDismiss={() =>
           requested &&
           perform(async () => {
@@ -334,6 +315,7 @@ function Picker({
         }
         onRevoke={turnOff}
       />
+      {showAppSignIn && <AppSignIn theme={theme} busy={busy} onAuthenticate={launch} />}
       {serviceToPaste && (
         <ServiceOffer
           service={serviceToPaste}
@@ -360,8 +342,106 @@ function Picker({
   );
 }
 
-function secretSearchLabel(count: number) {
-  return `Search ${count} Bitwarden ${count === 1 ? "secret" : "secrets"} by name or ID`;
+function PickerModes({
+  theme,
+  showAppSignIn,
+  onChange,
+}: {
+  theme: PluginButtonContentProps["theme"];
+  showAppSignIn: boolean;
+  onChange(value: boolean): void;
+}) {
+  const modes = [
+    { label: "Search Bitwarden secrets", signIn: false },
+    { label: "Sign in to apps", signIn: true },
+  ];
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+      {modes.map(({ label, signIn }) => {
+        const selected = showAppSignIn === signIn;
+        return (
+          <Pressable
+            key={label}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => onChange(signIn)}
+            style={{
+              padding: 8,
+              minHeight: 44,
+              justifyContent: "center",
+              borderWidth: 1,
+              borderRadius: 8,
+              borderColor: selected ? theme.colors.accent : theme.colors.border,
+              backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
+            }}
+          >
+            <Text style={{ color: theme.colors.foreground, fontWeight: selected ? "600" : "400" }}>
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function BitwardenSearch({
+  theme,
+  host,
+  refreshing,
+  loadError,
+  onRetry,
+  result,
+  query,
+  onQueryChange,
+}: {
+  theme: PluginButtonContentProps["theme"];
+  host: PluginButtonContentProps["host"];
+  refreshing: boolean;
+  loadError: boolean;
+  onRetry(): Promise<void>;
+  result: Catalog | null;
+  query: string;
+  onQueryChange(text: string): void;
+}) {
+  const muted = { color: theme.colors.foregroundMuted };
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={muted}>
+        Find Secrets Manager records by name or ID. Secret values are never shown in chat.
+      </Text>
+      {!result?.connected ? (
+        <Connection
+          theme={theme}
+          host={host}
+          refreshing={refreshing}
+          loadError={loadError}
+          onRetry={onRetry}
+          onConnected={() => void onRetry()}
+        />
+      ) : (
+        <>
+          <Text style={muted}>
+            {result.secrets.length} accessible {result.secrets.length === 1 ? "secret" : "secrets"}
+          </Text>
+          <TextInput
+            accessibilityLabel="Search Bitwarden secrets by name or ID"
+            placeholder="Search by secret name or ID"
+            placeholderTextColor={theme.colors.foregroundMuted}
+            value={query}
+            onChangeText={onQueryChange}
+            style={{
+              color: theme.colors.foreground,
+              padding: 8,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              borderRadius: 8,
+            }}
+          />
+        </>
+      )}
+    </View>
+  );
 }
 
 function Connection({
@@ -520,6 +600,7 @@ function ApprovedList({
 }
 
 function ActionLists({
+  showAppSignIn,
   requested,
   target,
   approved,
@@ -536,7 +617,6 @@ function ActionLists({
   onApprove,
   onAddSecretName,
   credentialNames,
-  onAuthenticate,
   onDismiss,
   onRevoke,
 }: {
@@ -548,6 +628,7 @@ function ActionLists({
   secrets: SecretRows;
   query: string;
   connected: boolean;
+  showAppSignIn: boolean;
   theme: PluginButtonContentProps["theme"];
   foreground: TextColor;
   muted: TextColor;
@@ -558,10 +639,10 @@ function ActionLists({
   onAddSecretName(name: string): void;
   credentialNames: ReadonlyMap<string, string>;
   onDismiss(): void;
-  onAuthenticate(provider: LoginProvider): void;
   onRevoke(selections: readonly Selection[]): void;
 }) {
-  if (!requested && approved.length === 0 && !connected) return null;
+  const showSecrets = connected && !showAppSignIn;
+  if (!requested && approved.length === 0 && !showSecrets) return null;
   return (
     <ScrollView
       style={{ maxHeight: 320 }}
@@ -593,14 +674,13 @@ function ActionLists({
           onRevoke={onRevoke}
         />
       )}
-      {connected && (
+      {showSecrets && (
         <SecretButtons
           key={query}
           secrets={secrets}
           searching={Boolean(query.trim())}
           theme={theme}
           busy={busy || refreshing}
-          onAuthenticate={onAuthenticate}
           onApprove={onApprove}
           onAddSecretName={onAddSecretName}
           credentialNames={credentialNames}
@@ -619,7 +699,6 @@ function SecretButtons({
   onApprove,
   onAddSecretName,
   credentialNames,
-  onAuthenticate,
   onRevoke,
 }: {
   secrets: SecretRows;
@@ -629,7 +708,6 @@ function SecretButtons({
   onApprove(entry: Catalog["entries"][number]): void;
   onAddSecretName(name: string): void;
   credentialNames: ReadonlyMap<string, string>;
-  onAuthenticate(provider: LoginProvider): void;
   onRevoke(selections: readonly Selection[]): void;
 }) {
   const [limit, setLimit] = useState(pageSize);
@@ -651,7 +729,6 @@ function SecretButtons({
             setExpandedId(row.secret.secretId === expandedId ? null : row.secret.secretId)
           }
           onApprove={onApprove}
-          onAuthenticate={onAuthenticate}
           onAddName={onAddSecretName}
           credentialNames={credentialNames}
           onRevoke={() => onRevoke(row.active)}

@@ -1,4 +1,5 @@
 # Paseo Secret Pass
 
-Choose a Secrets Manager secret by ID and approve a configured HTTPS action for the current chat. Agents can use the approved ID without receiving the value.
-You can also ask to sign in to an app and select **Click to authenticate**. See [README.md](README.md) for setup and trust boundaries.
+Open **Secrets & sign-in** above the chat box. Search your Bitwarden Secrets Manager records by name or ID, and review and approve a configured action without revealing its credential. Or connect an app in Zapier through browser consent, without connecting Bitwarden. Use OneCLI sign-in separately for CLI or direct API access. Connecting an account does not enable actions or grant the chat access.
+
+See [README.md](README.md) for host setup and approval details.

@@ -2,7 +2,7 @@ import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { prepareAppAuthentication } from "../server/app-authentication.js";
+import { prepareAppAuthentication, signInWithZapier } from "../server/app-authentication.js";
 import {
   readConnectionToken,
   validateConsentLink,
@@ -86,6 +86,7 @@ describe("app authentication", () => {
 
   it.each([
     url.replace("https:", "http:"),
+    `blob:${url}`,
     url.replace("mcp.zapier.com", "mcp.zapier.com.example.org"),
     url.replace("mcp.zapier.com", "user@mcp.zapier.com"),
     url.replace(appId, "MSTeamsCLIAPI"),
@@ -95,6 +96,35 @@ describe("app authentication", () => {
     url.replace("123", "not-a-number"),
   ])("rejects unexpected consent URL %s", (value) => {
     expect(() => validateConsentLink(value, appId)).toThrow();
+  });
+
+  it("reports absent host setup without contacting Zapier", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "paseo-no-connection-"));
+    try {
+      await expect(signInWithZapier(directory, { app: "Slack" }, signal())).resolves.toEqual({
+        status: "not_configured",
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["Slack", "SlackCLIAPI"],
+    ["Notion", "NotionCLIAPI"],
+    ["Linear", "LinearCLIAPI"],
+  ])("discovers %s by display name and uses only the returned API ID", async (app, id) => {
+    const mcp = backend();
+    mcp.discover.mockResolvedValue({ apps: [{ app, selected_api: id }] });
+    const consent = `https://mcp.zapier.com/api/v1/connect-auth/${id}?accountId=123`;
+    mcp.prepare.mockResolvedValue({ auth_url: consent });
+    await expect(prepareAppAuthentication(app, mcp, signal())).resolves.toEqual({
+      status: "consent_required",
+      service: app,
+      url: consent,
+    });
+    expect(mcp.list).toHaveBeenCalledExactlyOnceWith(id);
+    expect(mcp.prepare).toHaveBeenCalledExactlyOnceWith(id, app);
   });
 
   it("only reads credentials from a private non-symlink file", async () => {

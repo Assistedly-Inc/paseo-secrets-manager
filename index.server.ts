@@ -7,17 +7,19 @@ import {
   connectionStatus,
   denyRequest,
   launchAuthentication,
+  oneCliProviders,
   pendingRequests,
   listApprovals,
   listSecrets,
   revoke,
   saveMachineToken,
+  zapierSignIn,
 } from "./shared/contracts.js";
-import { appAuthenticationTool } from "./server/app-authentication.js";
+import { appAuthenticationTool, signInWithZapier } from "./server/app-authentication.js";
 import { Approvals } from "./server/approvals.js";
 import { BitwardenActions, unavailable } from "./server/bitwarden.js";
 import { bitwardenAgentTools } from "./server/bitwarden-tools.js";
-import { loginWithOneCli } from "./server/onecli.js";
+import { listOneCliProviders, loginWithOneCli } from "./server/onecli.js";
 import { providers } from "./shared/services.js";
 import { resolveStateDirectory } from "./server/state-directory.js";
 import { ClientSessions, SessionToken } from "./server/session-token.js";
@@ -49,6 +51,15 @@ const contribute: PluginServerContribution = (server) => {
   });
   server.handle(connectionStatus, () => actions.connectionStatus());
   server.handle(catalog, () => actions.catalog());
+  server.handle(oneCliProviders, async () => {
+    try {
+      const available = await listOneCliProviders(directory, lifetime.signal);
+      return { status: "ready" as const, providers: available };
+    } catch {
+      return { status: "unavailable" as const };
+    }
+  });
+  server.handle(zapierSignIn, (input) => signInWithZapier(directory, input, lifetime.signal));
   server.handle(launchAuthentication, async ({ provider }) => {
     try {
       return { status: await loginWithOneCli(directory, provider, lifetime.signal) };
@@ -103,7 +114,7 @@ const contribute: PluginServerContribution = (server) => {
     defineAgentTool({
       name: "onecli_login",
       description:
-        "Use when the user explicitly asks to sign in, authenticate, or connect Gmail or GitHub, e.g. 'Login to Gmail'. Reuse an existing OneCLI OAuth connection or open the provider consent page on the Mac running Paseo. Never ask for a Bitwarden token or secret ID. An existing connection does not imply the agent has a grant.",
+        "Use when the user explicitly asks for OneCLI sign-in, CLI access, or direct API access for a listed provider, e.g. 'Sign in to Notion with OneCLI'. Do not use for Zapier app connections. Reuse an existing OneCLI OAuth connection or open the provider consent page on the Mac running Paseo. Never ask for a Bitwarden token or secret ID. An existing connection does not imply the agent has a grant.",
       input: z.object({ provider: providers }).strict(),
       execute: async ({ provider }, { signal }) => {
         try {

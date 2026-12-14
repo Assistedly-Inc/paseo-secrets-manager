@@ -1,5 +1,6 @@
 import { defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
+import { zapierAppName, zapierSignInInput, zapierSignInResult } from "../shared/zapier-sign-in.js";
 import {
   type AppConnectionMcp,
   nodeAbortSignal,
@@ -8,13 +9,10 @@ import {
   withConnectionMcp,
 } from "./app-connection-mcp.js";
 
-const name = z
-  .string()
-  .trim()
-  .min(1)
-  .max(80)
-  .regex(/^[\p{L}\p{N} .+&()-]+$/u);
-const app = z.object({ app: name, selected_api: z.string().regex(/^[A-Za-z0-9_]{1,100}$/) });
+const app = z.object({
+  app: zapierAppName,
+  selected_api: z.string().regex(/^[A-Za-z0-9_]{1,100}$/),
+});
 const discovery = z.object({ apps: z.array(app).max(100) });
 const connections = z.object({
   connections: z.array(
@@ -48,7 +46,7 @@ export async function prepareAppAuthentication(
   signal: AbortSignal,
   checkOnly = false,
 ) {
-  const query = name.parse(service);
+  const query = zapierAppName.parse(service);
   const normalized = query.toLowerCase();
   const target = aliases.get(normalized) ?? normalized;
   if (signal.aborted) throw new Error("Authentication canceled");
@@ -88,55 +86,71 @@ export async function prepareAppAuthentication(
   return { status: "consent_required" as const, service: serviceName, url };
 }
 
+export async function signInWithZapier(
+  directory: string,
+  input: z.output<typeof zapierSignInInput>,
+  signal: AbortSignal,
+): Promise<z.output<typeof zapierSignInResult>> {
+  try {
+    if (signal.aborted) return { status: "unavailable" };
+    const token = await readConnectionToken(directory);
+    return await withConnectionMcp(token, signal, (mcp) =>
+      prepareAppAuthentication(input.app, mcp, signal, input.checkOnly),
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") {
+      return { status: "not_configured" };
+    }
+    return { status: "unavailable" };
+  }
+}
+
 export function appAuthenticationTool(directory: string, lifetime: AbortSignal) {
   return defineAgentTool({
     name: "authenticate_app",
-    title: "Authenticate app",
+    title: "Connect an app in Zapier",
     description:
-      "Use only when the user explicitly asks to sign in, authenticate, connect a named app with OAuth, or verify that sign-in. Pass only the app name, not the whole request, a URL, or credentials. For example, use Microsoft Outlook for 'sign in to Microsoft Outlook'. If multiple apps are possible, ask the user to choose. For consent_required, reproduce the returned Click to authenticate Markdown link verbatim and ask the user to review the app's browser consent. Never request passwords, tokens or codes in chat. Do not claim success until the connection is confirmed. Authentication does not grant access in this chat. Prefer the dedicated sign-in tool for Google apps and GitHub.",
-    input: z
-      .object({
-        app: name,
-        checkOnly: z
-          .boolean()
-          .optional()
-          .describe(
-            "Set true when the user only wants to verify the current connection, without starting sign-in.",
-          ),
-      })
-      .strict(),
-    execute: async ({ app: appName, checkOnly }, { signal }) => {
-      try {
-        const token = await readConnectionToken(directory);
-        const combined = nodeAbortSignal.any([signal, lifetime]);
-        const result = await withConnectionMcp(token, combined, (mcp) =>
-          prepareAppAuthentication(appName, mcp, combined, checkOnly),
-        );
-        if (result.status === "consent_required")
-          return {
-            text: `To sign in to ${result.service}, [Click to authenticate](<${result.url}>) and review the permissions in your browser. Sign-in is not complete yet.`,
-            structuredContent: result,
-          };
-        if (result.status === "already_connected")
-          return {
-            text: `${result.service} is already connected. This does not grant this chat access.`,
-            structuredContent: result,
-          };
-        if (result.status === "not_connected")
-          return { text: `${result.service} is not connected.`, structuredContent: result };
-        return {
-          text:
-            result.status === "choose_app"
-              ? `Which app do you want to authenticate? ${result.options.join(", ")}.`
-              : "No matching app was found. Ask for the app's full name.",
-          structuredContent: result,
-        };
-      } catch {
-        return {
-          isError: true,
-          text: "Could not prepare app authentication. Check the host's app connection configuration and try again. Never paste a token into chat.",
-        };
+      "Default for explicit requests to sign in, authenticate, connect a named app for Zapier use, or check that app connection. Use onecli_login instead when the user explicitly needs OneCLI, CLI, or direct API access. Pass only the app name and use checkOnly for a status check. For consent_required, share the returned Click to authenticate link so the user can review consent. Do not claim sign-in is complete until confirmed. Never request credentials in chat or imply that a Zapier connection enables actions or grants chat access.",
+    input: zapierSignInInput,
+    execute: async (input, { signal }) => {
+      const result = await signInWithZapier(
+        directory,
+        input,
+        nodeAbortSignal.any([signal, lifetime]),
+      );
+      let text: string;
+      switch (result.status) {
+        case "consent_required":
+          text = `To connect ${result.service} in Zapier, [Click to authenticate](<${result.url}>) and review the permissions in your browser. Sign-in is not complete yet.`;
+          break;
+        case "already_connected":
+          text = `${result.service} is already connected in Zapier. This does not grant this chat access.`;
+          break;
+        case "not_connected":
+          text = `${result.service} is not connected in Zapier.`;
+          break;
+        case "choose_app":
+          text = `Which app do you want to connect in Zapier? ${result.options.join(", ")}.`;
+          break;
+        case "not_found":
+          text = "Zapier found no matching app. Ask for the app’s full name.";
+          break;
+        case "not_configured":
+          text =
+            "Zapier MCP sign-in is not configured on this host. Ask the host administrator to set it up. Never paste a token into chat.";
+          break;
+        case "unavailable":
+          text =
+            "Could not prepare app sign-in through Zapier MCP. Check the host’s agentic Zapier server configuration. Never paste a token into chat.";
+          break;
       }
+      return {
+        text,
+        structuredContent: result,
+        ...(result.status === "not_configured" || result.status === "unavailable"
+          ? { isError: true }
+          : {}),
+      };
     },
   });
 }

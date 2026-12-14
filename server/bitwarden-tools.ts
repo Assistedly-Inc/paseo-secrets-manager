@@ -51,7 +51,7 @@ export function bitwardenAgentTools(approvals: Approvals) {
     defineAgentTool({
       name: "bitwarden_request_approval",
       description:
-        "Request and run one host-configured action by exact name. For natural-language requests, use bitwarden_find_actions first; use inputs.query only for actions that require it. When the user specifies a Bitwarden ID, pass it as secretId to require that the action use it; never drop it to retry a mismatch. Before calling, tell the user to open Secrets in this chat and select Approve once after reviewing the request. The call waits up to four minutes. Approval automatically runs only this action and returns its result here. Do not list approvals or run the action again. If denied, cancelled, or expired, do not retry automatically.",
+        "Request and run one host-configured action by exact name. For natural-language requests, use bitwarden_find_actions first; use inputs.query only for actions that require it. When the user specifies a Bitwarden ID, pass it as secretId to require that the action use it; never drop it to retry a mismatch. Before calling, tell the user to open Secrets & sign-in in this chat and select Approve once after reviewing the request. The call waits up to four minutes. Approval automatically runs only this action and returns its result here. Do not list approvals or run the action again. If denied, cancelled, or expired, do not retry automatically.",
       input: z
         .object({
           action: actionName,

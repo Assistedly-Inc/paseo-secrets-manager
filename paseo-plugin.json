@@ -1,7 +1,7 @@
 {
   "id": "bitwarden",
   "name": "Paseo Secret Pass",
-  "description": "Use host-approved Bitwarden Secrets Manager credentials without returning secret values.",
+  "description": "Search Bitwarden Secrets Manager by name or ID, approve credential use without revealing values, or sign in to supported apps in your browser.",
   "icon": "assets/icon.png",
   "media": [
     "assets/machine-account-token.png",

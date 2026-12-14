@@ -1,7 +1,5 @@
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
-import { Icon } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, View } from "react-native";
-import { loginProvider, serviceNames, type LoginProvider } from "../shared/services.js";
 import { ActionRow } from "./action-row.js";
 import { SecretNameLink } from "./secret-name-link.js";
 import { secretStatus, type SecretRows } from "./secret-refs.js";
@@ -23,7 +21,6 @@ export function SecretRow({
   onApprove,
   onAddName,
   credentialNames,
-  onAuthenticate,
   onRevoke,
 }: {
   row: SecretRows<Entry>[number];
@@ -36,14 +33,12 @@ export function SecretRow({
   onAddName(name: string): void;
   credentialNames: ReadonlyMap<string, string>;
   onApprove(entry: Entry): void;
-  onAuthenticate(provider: LoginProvider): void;
   onRevoke(): void;
 }) {
   const { secret, available, active, requested, configured } = row;
   const { name } = secret;
   const label = name || "Unnamed secret";
   const isOn = active.length > 0;
-  const provider = loginProvider(name);
   const status = secretStatus(active.length, available.length, requested, configured);
   const highlight = isOn ? theme.colors.statusSuccess : theme.colors.foreground;
   const title = (
@@ -92,14 +87,6 @@ export function SecretRow({
                 {expanded ? "▾" : "▸"}
               </Text>
             </Pressable>
-          )}
-          {provider && (
-            <SignInControl
-              provider={provider}
-              color={theme.colors.accent}
-              busy={busy}
-              onAuthenticate={onAuthenticate}
-            />
           )}
           {isOn && <OffButton label={label} theme={theme} disabled={busy} onPress={onRevoke} />}
         </View>
@@ -155,38 +142,6 @@ export function OffButton({
       })}
     >
       <Text style={{ color: red, fontSize: 12, fontWeight: "600" }}>Off</Text>
-    </Pressable>
-  );
-}
-
-function SignInControl({
-  provider,
-  color,
-  busy,
-  onAuthenticate,
-}: {
-  provider: LoginProvider;
-  color: string;
-  busy: boolean;
-  onAuthenticate(provider: LoginProvider): void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Authenticate ${serviceNames[provider]} with OneCLI`}
-      accessibilityState={{ disabled: busy }}
-      disabled={busy}
-      onPress={() => onAuthenticate(provider)}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        minHeight: 44,
-        minWidth: 44,
-        alignItems: "center",
-        justifyContent: "center",
-        opacity: Math.min(busy ? 0.5 : 1, pressed ? 0.75 : 1),
-      })}
-    >
-      <Icon name="LogIn" color={color} size={18} />
     </Pressable>
   );
 }

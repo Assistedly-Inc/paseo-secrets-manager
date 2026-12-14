@@ -12,6 +12,7 @@ export const nodeAbortSignal = AbortSignal as typeof AbortSignal & {
 };
 
 const origin = "https://mcp.zapier.com";
+const endpoint = `${origin}/api/v1/connect`;
 const toolNames = {
   discover: "discover_zapier_actions",
   list: "list_zapier_connections",
@@ -21,6 +22,7 @@ const toolNames = {
 export function validateConsentLink(value: string, appId: string) {
   const url = new URL(value);
   if (
+    url.protocol !== "https:" ||
     url.origin !== origin ||
     url.username ||
     url.password ||
@@ -70,14 +72,17 @@ export async function withConnectionMcp<T>(
   const deadline = nodeAbortSignal.any([signal, nodeAbortSignal.timeout(15_000)]);
   if (deadline.aborted) throw new Error("Authentication canceled");
   const client = new Client({ name: "paseo-app-connection", version: "1.0.0" });
-  const transport = new StreamableHTTPClientTransport(new URL("/api/v1/connect", origin), {
+  const transport = new StreamableHTTPClientTransport(new URL(endpoint), {
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    fetch: (url, init) =>
-      request(url, {
+    fetch: (input, init) => {
+      const url = String(input);
+      if (url !== endpoint) throw new Error("Unexpected Zapier MCP endpoint");
+      return request(input, {
         ...init,
         redirect: "error",
         signal: init?.signal ? nodeAbortSignal.any([init.signal, deadline]) : deadline,
-      }),
+      });
+    },
   });
   try {
     await client.connect(transport);
