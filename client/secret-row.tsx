@@ -1,7 +1,7 @@
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
 import { Pressable, Text, View } from "react-native";
 import { ActionRow } from "./action-row.js";
-import { SecretNameLink } from "./secret-name-link.js";
+import { SecretIdLink } from "./secret-id-link.js";
 import { secretStatus, type SecretRows } from "./secret-refs.js";
 
 type Entry = Parameters<typeof ActionRow>[0]["entry"];
@@ -19,7 +19,7 @@ export function SecretRow({
   expanded,
   onToggle,
   onApprove,
-  onAddName,
+  onAddId,
   credentialNames,
   onRevoke,
 }: {
@@ -30,7 +30,7 @@ export function SecretRow({
   busy: boolean;
   expanded: boolean;
   onToggle(): void;
-  onAddName(name: string): void;
+  onAddId(id: string): void;
   credentialNames: ReadonlyMap<string, string>;
   onApprove(entry: Entry): void;
   onRevoke(): void;
@@ -55,11 +55,12 @@ export function SecretRow({
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <SecretNameLink
+          <SecretIdLink
             name={name}
+            id={secret.secretId}
             color={isOn ? highlight : theme.colors.accent}
             disabled={busy}
-            onAddName={onAddName}
+            onAddId={onAddId}
             compact
           />
         </View>
@@ -73,7 +74,7 @@ export function SecretRow({
             hitSlop={2}
             style={{
               minWidth: 40,
-              minHeight: 36,
+              minHeight: 28,
               alignItems: "center",
               justifyContent: "center",
             }}
@@ -93,7 +94,7 @@ export function SecretRow({
           theme={theme}
           busy={busy}
           onApprove={onApprove}
-          onAddName={onAddName}
+          onAddId={onAddId}
           credentialNames={credentialNames}
         />
       )}
@@ -120,12 +121,12 @@ export function OffButton({
       accessibilityLabel={label}
       accessibilityHint="Turns off the unused approval for this chat"
       disabled={disabled}
-      hitSlop={6}
+      hitSlop={2}
       onPress={onPress}
       style={({ pressed }) => ({
         alignItems: "center",
         justifyContent: "center",
-        minHeight: 32,
+        minHeight: 28,
         minWidth: 48,
         paddingHorizontal: 8,
         borderWidth: 1,
@@ -147,7 +148,7 @@ function SecretDetails({
   theme,
   busy,
   onApprove,
-  onAddName,
+  onAddId,
   credentialNames,
 }: {
   requested: boolean;
@@ -158,7 +159,7 @@ function SecretDetails({
   };
   busy: boolean;
   onApprove(entry: Entry): void;
-  onAddName(name: string): void;
+  onAddId(id: string): void;
   credentialNames: ReadonlyMap<string, string>;
 }) {
   const foreground = { color: theme.colors.foreground };
@@ -183,7 +184,7 @@ function SecretDetails({
           onApprove={() => onApprove(entry)}
           linkColor={theme.colors.accent}
           credentialNames={credentialNames}
-          onAddName={onAddName}
+          onAddId={onAddId}
         />
       ))}
     </View>

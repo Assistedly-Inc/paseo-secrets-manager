@@ -135,7 +135,7 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
                 ]}
               />
               {matches.length === 0 ? <Text style={muted}>No matching secrets.</Text> : null}
-              <View style={{ gap: 3 }}>
+              <View style={{ gap: 1 }}>
                 {matches.slice(0, limit).map(({ secretId, name }) => {
                   const active = secretId === selected;
                   const label = name.trim() || "Unnamed secret";
@@ -151,7 +151,7 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
                         borderWidth: 1,
                         borderRadius: 6,
                         paddingHorizontal: 8,
-                        minHeight: 34,
+                        minHeight: 30,
                         justifyContent: "center",
                         borderColor: active ? theme.colors.accent : theme.colors.border,
                         backgroundColor: active ? theme.colors.surface2 : theme.colors.surface1,

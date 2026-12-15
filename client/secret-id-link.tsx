@@ -1,32 +1,34 @@
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-function-as-prop */
 import { Pressable, Text } from "react-native";
 
-export function SecretNameLink({
+export function SecretIdLink({
   name,
+  id,
   color,
   disabled,
-  onAddName,
+  onAddId,
   compact = false,
 }: {
   name: string;
+  id: string;
   color: string;
   disabled: boolean;
-  onAddName(name: string): void;
+  onAddId(id: string): void;
   compact?: boolean;
 }) {
-  if (!name.trim()) return <Text style={{ color }}>Unnamed secret</Text>;
+  const label = name.trim() ? name : "Unnamed secret";
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={name}
-      accessibilityHint="Adds this Bitwarden record name to the current chat draft"
+      accessibilityLabel={label}
+      accessibilityHint="Adds this Bitwarden record ID to the current chat draft"
       accessibilityState={{ disabled }}
       disabled={disabled}
-      onPress={() => onAddName(name)}
+      onPress={() => onAddId(id)}
       style={{
-        alignSelf: "flex-start",
+        alignSelf: compact ? "stretch" : "flex-start",
         maxWidth: "100%",
-        minHeight: compact ? 32 : 36,
+        minHeight: compact ? 28 : 36,
         justifyContent: "center",
       }}
     >
@@ -40,7 +42,7 @@ export function SecretNameLink({
           opacity: disabled ? 0.5 : 1,
         }}
       >
-        {name}
+        {label}
       </Text>
     </Pressable>
   );

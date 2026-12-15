@@ -71,7 +71,7 @@ export function bitwardenAgentTools(approvals: Approvals) {
     defineAgentTool({
       name: "bitwarden_find_actions",
       description:
-        "Find eligible Bitwarden-backed actions when the user names a service or secret in plain language. Pass the service, credential name, action name, or alias as lookup, not the full prompt. If the user specifies a Bitwarden ID, pass it as secretId and keep it in the subsequent approval request. Discovery does not grant permission or run an action. If multiple actions fit the task, ask the user which one to use. For a new web search choose a matching action that accepts query input, not a preset. If no match exists, explain that no eligible host-configured action matches; do not guess action names or ask for secret values.",
+        "Find eligible Bitwarden-backed actions when the user names a service or secret in plain language. Pass the service, credential name, action name, or alias as lookup, not the full prompt. If the only reference is a Bitwarden ID, pass that ID as lookup. Always keep a user-specified Bitwarden ID as secretId in the subsequent approval request. Discovery does not grant permission or run an action. If multiple actions fit the task, ask the user which one to use. For a new web search choose a matching action that accepts query input, not a preset. If no match exists, explain that no eligible host-configured action matches; do not guess action names or ask for secret values.",
       input: discoveryInput,
       execute: (input, { signal }) => answer(() => approvals.findActions(input, signal)),
     }),

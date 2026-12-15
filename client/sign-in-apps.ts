@@ -1,4 +1,13 @@
 import { serviceNames, type LoginProvider } from "../shared/services.js";
+import { serviceStripIcons } from "./sign-in-icons.js";
+
+export type SignInSuite = "google" | "microsoft" | "other";
+
+export const signInSuiteLabels = {
+  google: "Google",
+  microsoft: "Microsoft",
+  other: "Other",
+} satisfies Record<SignInSuite, string>;
 
 export interface SignInApp {
   name: string;
@@ -22,20 +31,49 @@ export const popularApps: readonly SignInApp[] = [
   { name: "Microsoft Outlook", provider: "outlook-mail", keywords: "Outlook Mail email" },
 ];
 
-export function findSignInApps(available: readonly LoginProvider[], query: string) {
+function appSuite(provider: LoginProvider | undefined): SignInSuite {
+  if (!provider) return "other";
+  if (provider.startsWith("google-") || provider === "gmail" || provider === "youtube") {
+    return "google";
+  }
+  if (provider.startsWith("microsoft-") || provider.startsWith("outlook-")) return "microsoft";
+  return "other";
+}
+
+export function findSuiteApps(
+  suite: SignInSuite,
+  available: readonly LoginProvider[],
+  query: string,
+  zapierConfigured: boolean,
+) {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (!terms.length) return popularApps;
+  const featured = popularApps.filter(
+    ({ provider }) =>
+      appSuite(provider) === suite &&
+      (zapierConfigured || (provider !== undefined && available.includes(provider))),
+  );
   const more = available
-    .filter((provider) => !popularApps.some((app) => app.provider === provider))
-    .map((provider) => ({
-      name: serviceNames[provider],
-      provider,
-      keywords: provider.startsWith("outlook-") ? "Microsoft" : undefined,
-    }))
+    .filter(
+      (provider) =>
+        appSuite(provider) === suite && !featured.some((app) => app.provider === provider),
+    )
+    .map((provider) => ({ name: serviceNames[provider], provider, keywords: undefined }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  return [...popularApps, ...more].filter(({ name, keywords }) => {
-    const text = `${name} ${keywords ?? ""}`.toLowerCase();
+  return [...featured, ...more].filter(({ name, keywords }) => {
+    const text = `${suite} ${name} ${keywords ?? ""}`.toLowerCase();
     return terms.every((term) => text.includes(term));
+  });
+}
+
+// Keep leading services first, without substituting initials for missing brand marks.
+export function findLeadingServiceApps(
+  available: readonly LoginProvider[],
+  zapierConfigured: boolean,
+) {
+  const apps = findSuiteApps("other", available, "", zapierConfigured);
+  return Object.keys(serviceStripIcons).flatMap((name) => {
+    const app = apps.find((entry) => entry.name === name);
+    return app && serviceStripIcons[name] ? [app] : [];
   });
 }
 

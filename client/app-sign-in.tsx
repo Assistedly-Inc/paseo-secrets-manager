@@ -6,9 +6,15 @@ import { Button, Image, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { signInOptions, zapierSignIn } from "../shared/contracts.js";
 import type { LoginProvider } from "../shared/services.js";
-import { zapierAppName } from "../shared/zapier-sign-in.js";
-import { findSignInApps, routeSignInApp, type SignInApp } from "./sign-in-apps.js";
-import { appIcons } from "./sign-in-icons.js";
+import {
+  findLeadingServiceApps,
+  findSuiteApps,
+  routeSignInApp,
+  signInSuiteLabels,
+  type SignInApp,
+  type SignInSuite,
+} from "./sign-in-apps.js";
+import { appIcons, serviceStripIcons } from "./sign-in-icons.js";
 
 type Result = z.output<typeof zapierSignIn.output>;
 type Options = z.output<typeof signInOptions.output>;
@@ -33,13 +39,17 @@ function resultMessage(result: Result) {
 }
 
 export function AppSignIn({
+  suite,
   theme,
   busy,
   onAuthenticate,
+  iconStrip = false,
 }: {
+  suite: SignInSuite;
   theme: PluginButtonContentProps["theme"];
   busy: boolean;
   onAuthenticate(provider: LoginProvider): void;
+  iconStrip?: boolean;
 }) {
   const load = useRpc(signInOptions);
   const signIn = useRpc(zapierSignIn);
@@ -78,7 +88,8 @@ export function AppSignIn({
   const disabled = busy || working || !options;
   const foreground = { color: theme.colors.foreground };
   const muted = { color: theme.colors.foregroundMuted };
-  const apps = findSignInApps(options?.providers ?? [], query);
+  const label = signInSuiteLabels[suite];
+  const apps = selectApps(options, iconStrip, suite, query);
 
   async function openConsent(url: string) {
     setLinkError(false);
@@ -111,72 +122,98 @@ export function AppSignIn({
     }
   }
 
+  const icons = iconStrip ? serviceStripIcons : appIcons;
+  const showFeedback = working || result !== null;
+  const feedback = (
+    <ConnectionFeedback
+      result={result}
+      working={working}
+      disabled={disabled}
+      linkError={linkError}
+      foreground={foreground}
+      muted={muted}
+      onLookup={(name, checkOnly) => void start({ name }, checkOnly)}
+      onOpen={(url) => void openConsent(url)}
+    />
+  );
   return (
     <View style={{ gap: 8 }}>
-      <TextInput
-        accessibilityLabel="Search apps"
-        placeholder="Search apps (e.g. Google or Microsoft)"
-        placeholderTextColor={theme.colors.foregroundMuted}
-        value={query}
-        editable={!busy && !working}
-        maxLength={80}
-        onChangeText={(value) => {
-          setQuery(value);
-          setResult(null);
-          setLinkError(false);
-        }}
-        style={[
-          foreground,
-          { padding: 8, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8 },
-        ]}
-      />
-      {!query.trim() && (
-        <Text accessibilityRole="header" style={muted}>
-          Popular apps
-        </Text>
+      {!iconStrip && (
+        <>
+          <TextInput
+            accessibilityLabel={`Search ${label} apps`}
+            placeholder={`Search ${label} apps`}
+            placeholderTextColor={theme.colors.foregroundMuted}
+            value={query}
+            editable={!busy && !working}
+            maxLength={80}
+            onChangeText={(value) => {
+              setQuery(value);
+              setResult(null);
+              setLinkError(false);
+            }}
+            style={[
+              foreground,
+              { padding: 8, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8 },
+            ]}
+          />
+          <Text accessibilityRole="header" style={muted}>
+            {label} app sign-in
+          </Text>
+        </>
       )}
-      <ScrollView
-        style={{ maxHeight: 230 }}
-        contentContainerStyle={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        {apps.map((app) => (
-          <Pressable
-            key={app.name}
-            accessibilityLabel={`Sign in to ${app.name}`}
-            accessibilityRole="button"
-            accessibilityState={{ disabled }}
-            disabled={disabled}
-            onPress={() => void start(app)}
-            style={({ pressed }) => ({
-              flexBasis: "48%",
-              minHeight: 44,
-              flexDirection: "row",
-              alignItems: "center",
-              paddingHorizontal: 6,
-              gap: 6,
-              borderWidth: 1,
-              borderColor: theme.colors.border,
-              borderRadius: 8,
-              backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
-              opacity: disabled ? 0.6 : 1,
-            })}
-          >
-            {appIcons[app.name] ? (
-              <Image
-                accessible={false}
-                source={{ uri: appIcons[app.name] }}
-                style={{ width: 20, height: 20 }}
-              />
-            ) : (
-              <Icon name="AppWindow" size={20} color={theme.colors.foregroundMuted} />
-            )}
-            <Text numberOfLines={2} style={[foreground, { flexShrink: 1 }]}>
-              {app.name}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+      {(!iconStrip || apps.length > 0) && (
+        <ScrollView
+          horizontal={iconStrip}
+          style={iconStrip ? { maxHeight: 44 } : { maxHeight: 230 }}
+          contentContainerStyle={{
+            flexDirection: "row",
+            flexWrap: iconStrip ? "nowrap" : "wrap",
+            gap: 4,
+          }}
+          keyboardShouldPersistTaps="handled"
+        >
+          {apps.map((app) => (
+            <Pressable
+              key={app.name}
+              accessibilityLabel={`Sign in to ${app.name}`}
+              accessibilityRole="button"
+              accessibilityState={{ disabled }}
+              disabled={disabled}
+              onPress={() => void start(app)}
+              style={({ pressed }) => ({
+                ...(iconStrip ? { width: 44, justifyContent: "center" } : { flexBasis: "48%" }),
+                minHeight: 44,
+                flexDirection: "row",
+                alignItems: "center",
+                paddingHorizontal: 6,
+                gap: 6,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                borderRadius: 8,
+                backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
+                opacity: disabled ? 0.6 : 1,
+              })}
+            >
+              {icons[app.name] && (
+                <Image
+                  accessible={false}
+                  source={{ uri: icons[app.name] }}
+                  style={{ width: 20, height: 20 }}
+                />
+              )}
+              {!icons[app.name] && !iconStrip && (
+                <Icon name="AppWindow" size={20} color={theme.colors.foregroundMuted} />
+              )}
+              {!iconStrip && (
+                <Text numberOfLines={2} style={[foreground, { flexShrink: 1 }]}>
+                  {app.name}
+                </Text>
+              )}
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
       {!options &&
         (failed ? (
           <Button
@@ -189,28 +226,46 @@ export function AppSignIn({
         ) : (
           <Text style={muted}>Loading sign-in options…</Text>
         ))}
-      {options?.zapierConfigured &&
-        query.trim() &&
-        zapierAppName.safeParse(query).success &&
-        !apps.some(({ name }) => name.toLowerCase() === query.trim().toLowerCase()) && (
-          <Button
-            title={`Find “${query.trim()}”`}
-            disabled={disabled}
-            onPress={() => void start({ name: query.trim() })}
-          />
-        )}
-      <ConnectionFeedback
-        result={result}
-        working={working}
-        disabled={disabled}
-        linkError={linkError}
-        foreground={foreground}
-        muted={muted}
-        onLookup={(name, checkOnly) => void start({ name }, checkOnly)}
-        onOpen={(url) => void openConsent(url)}
-      />
+      {options && !apps.length && (
+        <Text accessibilityLiveRegion="polite" style={muted}>
+          {query.trim()
+            ? `No matching ${label} apps.`
+            : `No ${label} apps are available for sign-in on this host.`}
+        </Text>
+      )}
+      {iconStrip
+        ? showFeedback && (
+            <View
+              style={{
+                position: "absolute",
+                top: 50,
+                left: 0,
+                right: 0,
+                padding: 8,
+                borderWidth: 1,
+                borderRadius: 8,
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surface1,
+              }}
+            >
+              {feedback}
+            </View>
+          )
+        : feedback}
     </View>
   );
+}
+
+function selectApps(
+  options: Options | null,
+  iconStrip: boolean,
+  suite: SignInSuite,
+  query: string,
+) {
+  if (!options) return [];
+  return iconStrip
+    ? findLeadingServiceApps(options.providers, options.zapierConfigured)
+    : findSuiteApps(suite, options.providers, query, options.zapierConfigured);
 }
 
 function ConnectionFeedback({
