@@ -3,7 +3,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, View } from "react-native";
 import { loginProvider, serviceNames, type LoginProvider } from "../shared/services.js";
 import { ActionRow } from "./action-row.js";
-import { SecretNameLink } from "./secret-name-link.js";
+import { SecretIdLink } from "./secret-id-link.js";
 import { secretStatus, type SecretRows } from "./secret-refs.js";
 
 type Entry = Parameters<typeof ActionRow>[0]["entry"];
@@ -21,7 +21,7 @@ export function SecretRow({
   expanded,
   onToggle,
   onApprove,
-  onAddName,
+  onAddId,
   credentialNames,
   onAuthenticate,
   onRevoke,
@@ -33,7 +33,7 @@ export function SecretRow({
   busy: boolean;
   expanded: boolean;
   onToggle(): void;
-  onAddName(name: string): void;
+  onAddId(id: string): void;
   credentialNames: ReadonlyMap<string, string>;
   onApprove(entry: Entry): void;
   onAuthenticate(provider: LoginProvider): void;
@@ -48,11 +48,12 @@ export function SecretRow({
   const highlight = isOn ? theme.colors.statusSuccess : theme.colors.foreground;
   const title = (
     <View style={{ flex: 1, gap: 2 }}>
-      <SecretNameLink
+      <SecretIdLink
         name={name}
+        id={secret.secretId}
         color={isOn ? highlight : theme.colors.accent}
         disabled={busy}
-        onAddName={onAddName}
+        onAddId={onAddId}
       />
       {status && (
         <Text style={{ color: isOn ? highlight : theme.colors.foregroundMuted }}>{status}</Text>
@@ -111,7 +112,7 @@ export function SecretRow({
             theme={theme}
             busy={busy}
             onApprove={onApprove}
-            onAddName={onAddName}
+            onAddId={onAddId}
             credentialNames={credentialNames}
           />
         )}
@@ -198,7 +199,7 @@ function SecretDetails({
   theme,
   busy,
   onApprove,
-  onAddName,
+  onAddId,
   credentialNames,
 }: {
   requested: boolean;
@@ -209,7 +210,7 @@ function SecretDetails({
   };
   busy: boolean;
   onApprove(entry: Entry): void;
-  onAddName(name: string): void;
+  onAddId(id: string): void;
   credentialNames: ReadonlyMap<string, string>;
 }) {
   const foreground = { color: theme.colors.foreground };
@@ -234,7 +235,7 @@ function SecretDetails({
           onApprove={() => onApprove(entry)}
           linkColor={theme.colors.accent}
           credentialNames={credentialNames}
-          onAddName={onAddName}
+          onAddId={onAddId}
         />
       ))}
     </View>

@@ -30,7 +30,7 @@ import { appendServiceName } from "./service-draft.js";
 import { ActionRow, type TextColor } from "./action-row.js";
 import { OffButton, SecretRow } from "./secret-row.js";
 import { ServiceOffer } from "./service-offer.js";
-import { secretButtonRows } from "./secret-refs.js";
+import { appendSecretId, secretButtonRows } from "./secret-refs.js";
 import { MachineTokenDialog } from "./token-form.js";
 
 type Catalog = z.output<typeof catalog.output>;
@@ -175,15 +175,16 @@ function Picker({
     return true;
   }
 
-  function addSecretName(name: string) {
+  function addSecretId(id: string) {
     const composer = findComposer(agentId);
     if (!composer) {
       setMessage("Could not find this chat’s draft.");
       return;
     }
-    if (!name.trim()) return;
+    const next = appendSecretId(composer.prompt, id);
+    if (next === null) return;
     try {
-      composer.setPrompt(appendServiceName(composer.prompt, name));
+      composer.setPrompt(next);
     } catch {
       setMessage("Could not update this chat’s draft.");
       return;
@@ -317,7 +318,7 @@ function Picker({
         busy={busy}
         refreshing={refreshing}
         onApprove={approveOnce}
-        onAddSecretName={addSecretName}
+        onAddSecretId={addSecretId}
         credentialNames={credentialNames}
         onAuthenticate={launch}
         onDismiss={() =>
@@ -416,7 +417,7 @@ function RequestedAction({
   refreshing,
   onApprove,
   onDismiss,
-  onAddSecretName,
+  onAddSecretId,
   credentialNames,
   linkColor,
 }: {
@@ -429,7 +430,7 @@ function RequestedAction({
   refreshing: boolean;
   onApprove(entry: Catalog["entries"][number], requestId?: string, inputs?: ActionInputs): void;
   onDismiss(): void;
-  onAddSecretName(name: string): void;
+  onAddSecretId(id: string): void;
   credentialNames: ReadonlyMap<string, string>;
   linkColor: string;
 }) {
@@ -448,7 +449,7 @@ function RequestedAction({
           green={green}
           disabled={busy || refreshing}
           onApprove={() => onApprove(target, requested.id, requested.inputs)}
-          onAddName={onAddSecretName}
+          onAddId={onAddSecretId}
           credentialNames={credentialNames}
           linkColor={linkColor}
           key={requested.id}
@@ -534,7 +535,7 @@ function ActionLists({
   busy,
   refreshing,
   onApprove,
-  onAddSecretName,
+  onAddSecretId,
   credentialNames,
   onAuthenticate,
   onDismiss,
@@ -555,7 +556,7 @@ function ActionLists({
   busy: boolean;
   refreshing: boolean;
   onApprove(entry: Catalog["entries"][number], requestId?: string, inputs?: ActionInputs): void;
-  onAddSecretName(name: string): void;
+  onAddSecretId(id: string): void;
   credentialNames: ReadonlyMap<string, string>;
   onDismiss(): void;
   onAuthenticate(provider: LoginProvider): void;
@@ -579,7 +580,7 @@ function ActionLists({
           refreshing={refreshing}
           onApprove={onApprove}
           onDismiss={onDismiss}
-          onAddSecretName={onAddSecretName}
+          onAddSecretId={onAddSecretId}
           credentialNames={credentialNames}
           linkColor={theme.colors.accent}
         />
@@ -602,7 +603,7 @@ function ActionLists({
           busy={busy || refreshing}
           onAuthenticate={onAuthenticate}
           onApprove={onApprove}
-          onAddSecretName={onAddSecretName}
+          onAddSecretId={onAddSecretId}
           credentialNames={credentialNames}
           onRevoke={onRevoke}
         />
@@ -617,7 +618,7 @@ function SecretButtons({
   theme,
   busy,
   onApprove,
-  onAddSecretName,
+  onAddSecretId,
   credentialNames,
   onAuthenticate,
   onRevoke,
@@ -627,7 +628,7 @@ function SecretButtons({
   theme: PluginButtonContentProps["theme"];
   busy: boolean;
   onApprove(entry: Catalog["entries"][number]): void;
-  onAddSecretName(name: string): void;
+  onAddSecretId(id: string): void;
   credentialNames: ReadonlyMap<string, string>;
   onAuthenticate(provider: LoginProvider): void;
   onRevoke(selections: readonly Selection[]): void;
@@ -652,7 +653,7 @@ function SecretButtons({
           }
           onApprove={onApprove}
           onAuthenticate={onAuthenticate}
-          onAddName={onAddSecretName}
+          onAddId={onAddSecretId}
           credentialNames={credentialNames}
           onRevoke={() => onRevoke(row.active)}
         />
