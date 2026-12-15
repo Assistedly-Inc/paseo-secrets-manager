@@ -55,12 +55,16 @@ export function discoverActions(
   input: DiscoveryInput,
 ) {
   const lookup = normalize(input.lookup);
+  const parsed = secretId.safeParse(input.lookup);
+  const lookupId = parsed.success ? parsed.data : null;
   const matches = lookup
     ? Object.entries(actions).flatMap(([action, target]) => {
         const ids = credentialIds(target);
         if (
           !ids.every((id) => metadata.has(id)) ||
-          (input.secretId && !ids.includes(input.secretId))
+          (input.secretId && !ids.includes(input.secretId)) ||
+          (lookupId && !ids.includes(lookupId)) ||
+          (lookupId && input.secretId && input.secretId !== lookupId)
         )
           return [];
         const service = serviceNameForUrl(target.url);
@@ -70,7 +74,7 @@ export function discoverActions(
           ...(target.aliases ?? []),
           ...ids.map((id) => metadata.get(id) ?? ""),
         ].map(normalize);
-        const score = matchScore(fields, lookup);
+        const score = lookupId ? 2 : matchScore(fields, lookup);
         return score ? [{ score, action, target, service }] : [];
       })
     : [];

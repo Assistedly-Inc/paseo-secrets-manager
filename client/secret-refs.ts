@@ -1,3 +1,12 @@
+import { secretId as secretIdSchema } from "../shared/contracts.js";
+import { appendServiceName } from "./service-draft.js";
+
+/** Only append a validated Bitwarden record ID; the name and value stay out of the draft. */
+export function appendSecretId(prompt: string, id: string) {
+  const parsed = secretIdSchema.safeParse(id);
+  return parsed.success ? appendServiceName(prompt, parsed.data) : null;
+}
+
 /** The SDK exposes the draft text, not the caret or native @ menu. Only match a trailing token. */
 export function trailingMention(prompt: string) {
   const match = /(?:^|\s)@([\p{L}\p{N}_-]*)$/u.exec(prompt);
@@ -5,10 +14,12 @@ export function trailingMention(prompt: string) {
   return { query: match[1], start: prompt.length - match[1].length - 1 };
 }
 
-export function replaceMention(prompt: string, expectedPrompt: string, name: string) {
-  if (prompt !== expectedPrompt || !name.trim()) return null;
+export function replaceMention(prompt: string, expectedPrompt: string, id: string) {
+  if (prompt !== expectedPrompt) return null;
+  const parsed = secretIdSchema.safeParse(id);
+  if (!parsed.success) return null;
   const mention = trailingMention(prompt);
-  return mention ? `${prompt.slice(0, mention.start)}${name} ` : null;
+  return mention ? `${prompt.slice(0, mention.start)}${parsed.data} ` : null;
 }
 
 export function matchingSecrets<T extends { secretId: string; name: string }>(
