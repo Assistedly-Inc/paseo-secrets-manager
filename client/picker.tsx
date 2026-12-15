@@ -325,7 +325,9 @@ function Picker({
         host={host}
         suite={suite}
         onChange={setSuite}
-        connected={connected}
+        secretCount={result?.connected ? result.secrets.length : null}
+        query={query}
+        onQueryChange={setQuery}
         refreshing={refreshing}
         onConnected={refreshSecrets}
         moreOpen={moreOpen}
@@ -339,9 +341,7 @@ function Picker({
             refreshing={refreshing}
             loadError={loadError}
             onRetry={refreshSecrets}
-            result={result}
-            query={query}
-            onQueryChange={setQuery}
+            connected={connected}
           />,
         )}
       {withUnplug(
@@ -435,7 +435,9 @@ function PickerModes({
   host,
   suite,
   onChange,
-  connected,
+  secretCount,
+  query,
+  onQueryChange,
   refreshing,
   onConnected,
   moreOpen,
@@ -445,39 +447,82 @@ function PickerModes({
   host: PluginButtonContentProps["host"];
   suite: SignInSuite | null;
   onChange(suite: SignInSuite | null): void;
-  connected: boolean;
+  secretCount: number | null;
+  query: string;
+  onQueryChange(text: string): void;
   refreshing: boolean;
   onConnected(): Promise<void>;
   moreOpen: boolean;
   onMoreChange(open: boolean): void;
 }) {
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
-  const showConnect = !refreshing && !connected;
+  const showConnect = !refreshing && secretCount === null;
   const modes = [
-    { label: showConnect ? "Connect Bitwarden" : "Search Bitwarden secrets", target: null },
     { label: "Google", target: "google" },
     { label: "Microsoft", target: "microsoft" },
   ] as const;
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingLeft: 12 }}>
+      {secretCount !== null && (
+        <TextInput
+          accessibilityLabel="Search Bitwarden secrets by name or ID"
+          placeholder={`Search ${secretCount} Secrets`}
+          placeholderTextColor={theme.colors.foregroundMuted}
+          value={query}
+          onFocus={() => {
+            onMoreChange(false);
+            onChange(null);
+          }}
+          onChangeText={onQueryChange}
+          style={{
+            flex: 1,
+            minWidth: 108,
+            minHeight: 40,
+            paddingHorizontal: 8,
+            color: theme.colors.foreground,
+            borderWidth: 1,
+            borderRadius: 8,
+            borderColor: suite === null ? theme.colors.accent : theme.colors.border,
+            backgroundColor: suite === null ? theme.colors.surface2 : theme.colors.surface1,
+          }}
+        />
+      )}
+      {showConnect && (
+        <Pressable
+          accessibilityLabel="Connect Bitwarden"
+          accessibilityRole="button"
+          onPress={() => {
+            onMoreChange(false);
+            setTokenDialogOpen(true);
+          }}
+          style={{
+            paddingHorizontal: 8,
+            minWidth: 40,
+            minHeight: 40,
+            alignItems: "center",
+            justifyContent: "center",
+            borderWidth: 1,
+            borderRadius: 8,
+            borderColor: theme.colors.accent,
+            backgroundColor: theme.colors.accent,
+          }}
+        >
+          <Text style={{ color: theme.colors.accentForeground, fontWeight: "400" }}>
+            Connect Bitwarden
+          </Text>
+        </Pressable>
+      )}
       {modes.map(({ label, target }) => {
-        const connectsBitwarden = showConnect && target === null;
-        const selected = !connectsBitwarden && suite === target;
-        const colors = theme.colors;
-        const connectStyle = {
-          borderColor: colors.accent,
-          backgroundColor: colors.accent,
-        };
+        const selected = suite === target;
         return (
           <Pressable
             key={label}
-            accessibilityLabel={target ? `Sign in to ${label} apps` : label}
+            accessibilityLabel={`Sign in to ${label} apps`}
             accessibilityRole="button"
-            accessibilityState={connectsBitwarden ? undefined : { selected }}
+            accessibilityState={{ selected }}
             onPress={() => {
               onMoreChange(false);
-              if (connectsBitwarden) setTokenDialogOpen(true);
-              else onChange(target);
+              onChange(target);
             }}
             style={{
               paddingHorizontal: 8,
@@ -489,25 +534,13 @@ function PickerModes({
               borderRadius: 8,
               borderColor: selected ? theme.colors.accent : theme.colors.border,
               backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
-              ...(connectsBitwarden ? connectStyle : undefined),
             }}
           >
-            {target ? (
-              <Image
-                accessible={false}
-                source={{ uri: suiteIcons[target] }}
-                style={{ width: 23, height: 23 }}
-              />
-            ) : (
-              <Text
-                style={{
-                  color: connectsBitwarden ? colors.accentForeground : colors.foreground,
-                  fontWeight: selected ? "600" : "400",
-                }}
-              >
-                {label}
-              </Text>
-            )}
+            <Image
+              accessible={false}
+              source={{ uri: suiteIcons[target] }}
+              style={{ width: 23, height: 23 }}
+            />
           </Pressable>
         );
       })}
@@ -553,17 +586,13 @@ function BitwardenSearch({
   refreshing,
   loadError,
   onRetry,
-  result,
-  query,
-  onQueryChange,
+  connected,
 }: {
   theme: PluginButtonContentProps["theme"];
   refreshing: boolean;
   loadError: boolean;
   onRetry(): Promise<void>;
-  result: Catalog | null;
-  query: string;
-  onQueryChange(text: string): void;
+  connected: boolean;
 }) {
   const muted = { color: theme.colors.foregroundMuted };
   return (
@@ -572,27 +601,12 @@ function BitwardenSearch({
         Search for secrets. Only the ID is added to your chat draft, so bots never see the secret
         value.
       </Text>
-      {!result?.connected ? (
+      {!connected && (
         <ConnectionStatus
           foreground={{ color: theme.colors.foreground }}
           refreshing={refreshing}
           loadError={loadError}
           onRetry={onRetry}
-        />
-      ) : (
-        <TextInput
-          accessibilityLabel="Search Bitwarden secrets by name or ID"
-          placeholder={`Search ${result.secrets.length} ${result.secrets.length === 1 ? "secret" : "secrets"}`}
-          placeholderTextColor={theme.colors.foregroundMuted}
-          value={query}
-          onChangeText={onQueryChange}
-          style={{
-            color: theme.colors.foreground,
-            padding: 8,
-            borderWidth: 1,
-            borderColor: theme.colors.border,
-            borderRadius: 8,
-          }}
         />
       )}
     </View>
