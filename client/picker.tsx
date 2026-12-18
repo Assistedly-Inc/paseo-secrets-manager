@@ -32,6 +32,8 @@ import { firstActionStep, firstSearchPrompt } from "./first-action-copy.js";
 import { FirstActionGuide } from "./first-action-guide.js";
 import { AppSignIn } from "./app-sign-in.js";
 import { OffButton, SecretRow } from "./secret-row.js";
+import { SpreadsheetShortcut } from "./spreadsheet-browser.js";
+import { SpreadsheetReview } from "./spreadsheet-review.js";
 import { ServiceOffer } from "./service-offer.js";
 import { appendSecretId, secretButtonRows } from "./secret-refs.js";
 import type { SignInSuite } from "./sign-in-apps.js";
@@ -346,15 +348,18 @@ function Picker({
         moreOpen={moreOpen}
         onMoreChange={setMoreOpen}
       />
-      {!showAppSignIn && (
-        <BitwardenSearch
-          theme={theme}
-          refreshing={refreshing}
-          loadError={loadError}
-          onRetry={refreshSecrets}
-          connected={connected}
-        />
-      )}
+      <SpreadsheetReview agentId={agentId} theme={theme} now={now} />
+      {!showAppSignIn &&
+        withUnplug(
+          "search",
+          <BitwardenSearch
+            theme={theme}
+            refreshing={refreshing}
+            loadError={loadError}
+            onRetry={refreshSecrets}
+            connected={connected}
+          />,
+        )}
       {withUnplug(
         "actions",
         <ActionLists
@@ -395,7 +400,10 @@ function Picker({
       {suite &&
         withUnplug(
           "apps",
-          <AppSignIn key={suite} suite={suite} theme={theme} busy={busy} onAuthenticate={launch} />,
+          <View key={suite} style={{ gap: 8 }}>
+            <SpreadsheetShortcut suite={suite} agentId={agentId} theme={theme} />
+            <AppSignIn suite={suite} theme={theme} busy={busy} onAuthenticate={launch} />
+          </View>,
         )}
       {serviceToPaste &&
         withUnplug(

@@ -66,6 +66,8 @@ const configuration = z.object({
   url: z.url(),
   apiKey: z.string().min(1),
   workspaceId: z.string().min(1).nullish(),
+  projectId: z.string().min(1).nullish(),
+  agent: z.string().min(1).max(128).nullish(),
 });
 const appCatalog = z.array(z.object({ id: z.string(), connectionType: z.string() })).max(500);
 const connections = z.array(z.object({ status: z.string() }));
@@ -108,10 +110,14 @@ function consentUrl(provider: LoginProvider, location: string | null) {
   return url;
 }
 
-async function withOneCli<T>(
+export async function withOneCli<T>(
   directory: string,
   signal: AbortSignal,
-  operation: (base: URL, options: RequestInit & { signal: AbortSignal }) => Promise<T>,
+  operation: (
+    base: URL,
+    options: RequestInit & { signal: AbortSignal },
+    agent: string | null,
+  ) => Promise<T>,
 ): Promise<T> {
   const settings = await readConfiguration(directory);
   const base = new URL(settings.url);
@@ -136,9 +142,10 @@ async function withOneCli<T>(
       headers: {
         Authorization: `Bearer ${settings.apiKey}`,
         ...(settings.workspaceId ? { "X-Workspace-Id": settings.workspaceId } : {}),
+        ...(settings.projectId ? { "X-Project-Id": settings.projectId } : {}),
       },
     };
-    return await operation(base, options);
+    return await operation(base, options, settings.agent ?? null);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", abort);
