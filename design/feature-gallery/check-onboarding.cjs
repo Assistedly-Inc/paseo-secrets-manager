@@ -23,6 +23,25 @@ async function checkPicker(page) {
   assert.equal(await page.evaluate(() => window.fixtureApprovals.length), 0);
 }
 
+async function checkRecordInsertion(page) {
+  await page.goto(`${local}/?scene=onboarding`);
+  const search = page.getByRole("textbox", { name: "Search Bitwarden secrets by name or ID" });
+  await search.fill("Firecrawl");
+  await page.getByRole("link", { name: "Firecrawl API key", exact: true }).click();
+  await page
+    .getByText(
+      "Find Paseo plugin documentation with Firecrawl 00000000-0000-4000-8000-000000000001",
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(
+    await page.locator(".draft").textContent(),
+    "Find Paseo plugin documentation with Firecrawl 00000000-0000-4000-8000-000000000001",
+  );
+  assert.equal(await page.locator(".messages .message").count(), 0);
+  assert.equal(await page.evaluate(() => window.fixtureApprovals.length), 0);
+}
+
 async function checkSetup(page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(`${local}/?scene=setup`);
@@ -68,6 +87,7 @@ async function main() {
       route.request().url().startsWith(`${local}/`) ? route.continue() : route.abort(),
     );
     await checkPicker(page);
+    await checkRecordInsertion(page);
     await checkSetup(page);
     await checkApproval(page);
     assert.deepEqual(errors, []);

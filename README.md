@@ -22,9 +22,9 @@ It's simple to use, too!
 
 Open **Secrets & sign-in** to watch the walkthrough in the expanded picker. It uses sample data and makes no requests. To try it yourself, connect Bitwarden with the dedicated masked setup dialog, then sign in on Firecrawl’s website to get an API key. Save the key in Bitwarden; a host admin must [configure the Firecrawl search action](#firecrawl-search). Firecrawl sign-in is not a Paseo connection by itself.
 
-Once a query-enabled search action is available, select **Add sample search to draft**. Nothing is sent until you send the draft. When **Secrets · Approval needed** appears, review the destination and search query, then choose **Approve once** or **Deny**. Live searches may use Firecrawl credits. To find an existing secret instead, type a name or ID in the picker’s search field.
+Once a query-enabled search action is available, select **Add sample search to draft**. Nothing is sent until you send the draft. When **Secrets · Approval needed** appears, review the destination and search query, then choose **Approve once** or **Deny**. Live searches may use Firecrawl credits. To add an existing record by ID, search for it in the picker and select its name. Only the ID is added to the Paseo chat draft; no key is shared and nothing is sent.
 
-![Animated walkthrough: paste a masked sample token, sign in on Firecrawl, and approve one search](assets/first-approved-action.gif)
+![Animated walkthrough: paste a masked sample token, sign in to Firecrawl, insert only the record ID into a Paseo chat draft, and approve one search](assets/first-approved-action.gif)
 
 ## Host setup
 

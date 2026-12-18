@@ -69,7 +69,11 @@ const scenes = {
 };
 function Preview() {
   const [label, title, description] = scenes[scene];
-  const [draft, setDraft] = useState(scene === "draft" ? "Check my GitHub connection." : "");
+  const startingDraft = {
+    draft: "Check my GitHub connection.",
+    onboarding: "Find Paseo plugin documentation with Firecrawl",
+  };
+  const [draft, setDraft] = useState(startingDraft[scene] ?? "");
   const [open, setOpen] = useState(true);
   const request = scene === "review" || scene === "result" || scene === "firecrawl-review";
   return (

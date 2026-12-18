@@ -70,7 +70,9 @@ const responses = {
     connected: scene !== "connect",
     accessible: 4,
     configured: 1,
-    secrets,
+    secrets: withFirecrawl
+      ? [{ secretId: id, name: firecrawl.name, actions: [firecrawl.action] }, ...secrets.slice(1)]
+      : secrets,
     entries: withFirecrawl ? [firecrawl] : entries,
   }),
   "bitwarden.approvals.list": () => ({

@@ -63,8 +63,8 @@ export function FirstActionGuide({
         />
       )}
       <Text style={muted}>
-        Demo only: connect Bitwarden with a masked token, sign in to Firecrawl for an API key, then
-        review the destination and query before approving once.
+        Demo only: connect Bitwarden, sign in to Firecrawl, then select a secret by name. Only its
+        record ID goes into your Paseo chat draft. Review the query before approving once.
       </Text>
       {!mediaError && (
         <Button title={playing ? "Stop demo" : "Play demo"} onPress={() => setPlaying(!playing)} />
