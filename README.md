@@ -10,6 +10,8 @@ That means your secrets remain secret.
 
 ![Connect your apps right in Paseo and NEVER reveal secrets]([https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-app-connected.png](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-apps.png)
 
+![Add2 Bitwarden secrets or authenticate Google, Microsoft, Hubspot and other services without ever revealing secrets or passwords!](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-app-connected.png)
+
 It's simple to use, too!
 
 <ul>
