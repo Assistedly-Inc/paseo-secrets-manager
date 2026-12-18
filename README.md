@@ -18,6 +18,14 @@ It's simple to use, too!
   <li>**Search Bitwarden secrets** by name or ID. Secret values stay out of chat. If the agent needs to use a configured action, review its destination and approve one use in this chat.
   <li>elect the **Google** or **Microsoft** icon to browse that provider’s apps and sign in through browser consent, if your host offers them. You do not need to connect Bitwarden first. App sign-in does not grant an agent access.
 
+## Your first approved action
+
+Open **Secrets & sign-in** to watch the walkthrough in the expanded picker. It uses sample data and makes no requests. To try it yourself, connect Bitwarden with the dedicated masked setup dialog, then sign in on Firecrawl’s website to get an API key. Save the key in Bitwarden; a host admin must [configure the Firecrawl search action](#firecrawl-search). Firecrawl sign-in is not a Paseo connection by itself.
+
+Once a query-enabled search action is available, select **Add sample search to draft**. Nothing is sent until you send the draft. When **Secrets · Approval needed** appears, review the destination and search query, then choose **Approve once** or **Deny**. Live searches may use Firecrawl credits. To find an existing secret instead, type a name or ID in the picker’s search field.
+
+![Animated walkthrough: paste a masked sample token, sign in on Firecrawl, and approve one search](assets/first-approved-action.gif)
+
 ## Host setup
 
 Install the official [Bitwarden Secrets Manager CLI](https://bitwarden.com/help/secrets-manager-cli/) on the macOS or Linux Paseo daemon host. Use a dedicated Secrets Manager machine account with read-only access to the smallest necessary project. The plugin uses `bws` to access the Bitwarden API; it does not support personal vaults.

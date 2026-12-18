@@ -28,6 +28,8 @@ import { serviceNames, type LoginProvider } from "../shared/services.js";
 import { actionTitle } from "./action-copy.js";
 import { appendServiceName } from "./service-draft.js";
 import { ActionRow, type TextColor } from "./action-row.js";
+import { firstActionStep, firstSearchPrompt } from "./first-action-copy.js";
+import { FirstActionGuide } from "./first-action-guide.js";
 import { AppSignIn } from "./app-sign-in.js";
 import { OffButton, SecretRow } from "./secret-row.js";
 import { ServiceOffer } from "./service-offer.js";
@@ -148,21 +150,21 @@ function Picker({
   const foreground = { color: theme.colors.foreground };
   const muted = { color: theme.colors.foregroundMuted };
   const green = theme.colors.statusSuccess;
-  const connected = Boolean(result?.connected);
+  const { connected = false, entries = [], secrets: records = [] } = result ?? {};
   const approved = approvals.filter(({ expiresAt }) => expiresAt > now);
   const requested = pending && pending.expiresAt > now ? pending : null;
   // A pending request stays visible while searching, without duplicating its row.
   const target =
     requested &&
-    result &&
-    result.entries.find(
+    entries.find(
       ({ action, revision }) => action === requested.action && revision === requested.revision,
     );
   const credentialNames = useMemo(
     () => new Map(result?.secrets.map(({ secretId, name }) => [secretId, name])),
     [result],
   );
-  const secrets = result ? secretButtonRows(result, approved, requested?.action, query) : [];
+  const secrets =
+    result && query.trim() ? secretButtonRows(result, approved, requested?.action, query) : [];
 
   function turnOff(selections: readonly Selection[]) {
     perform(async () => {
@@ -215,6 +217,20 @@ function Picker({
       if (!saved) setMessage("Name added. Could not save your preference.");
       return undefined;
     });
+  }
+
+  function draftFirstSearch() {
+    try {
+      if (pasteService(firstSearchPrompt())) {
+        close();
+        return;
+      }
+    } catch {
+      // Keep the picker open so the user can retry or draft the search by hand.
+    }
+    setMessage(
+      "Could not update this chat’s draft. Ask your agent for a Firecrawl search instead.",
+    );
   }
 
   function stopAuto() {
@@ -275,9 +291,6 @@ function Picker({
     message,
     serviceToPaste,
     suite,
-    requested,
-    approved,
-    connected,
   });
   function withUnplug(section: string, content: ReactNode) {
     if (!autoPaste || section !== lastSection) return content;
@@ -325,7 +338,7 @@ function Picker({
         host={host}
         suite={suite}
         onChange={setSuite}
-        secretCount={result?.connected ? result.secrets.length : null}
+        secretCount={connected ? records.length : null}
         query={query}
         onQueryChange={setQuery}
         refreshing={refreshing}
@@ -333,28 +346,28 @@ function Picker({
         moreOpen={moreOpen}
         onMoreChange={setMoreOpen}
       />
-      {!showAppSignIn &&
-        withUnplug(
-          "search",
-          <BitwardenSearch
-            theme={theme}
-            refreshing={refreshing}
-            loadError={loadError}
-            onRetry={refreshSecrets}
-            connected={connected}
-          />,
-        )}
+      {!showAppSignIn && (
+        <BitwardenSearch
+          theme={theme}
+          refreshing={refreshing}
+          loadError={loadError}
+          onRetry={refreshSecrets}
+          connected={connected}
+        />
+      )}
       {withUnplug(
         "actions",
         <ActionLists
           requested={requested}
           target={target}
           approved={approved}
-          entries={result?.entries ?? []}
+          entries={entries}
           secrets={secrets}
           query={query}
           connected={connected}
           showAppSignIn={showAppSignIn}
+          guideStep={firstActionStep({ connected, refreshing, loadError, entries })}
+          onDraftSearch={draftFirstSearch}
           theme={theme}
           foreground={foreground}
           muted={muted}
@@ -412,22 +425,15 @@ function footerSection({
   message,
   serviceToPaste,
   suite,
-  requested,
-  approved,
-  connected,
 }: {
   message: string;
   serviceToPaste: string | null;
   suite: SignInSuite | null;
-  requested: z.output<typeof listApprovals.output>["request"];
-  approved: Approved;
-  connected: boolean;
 }) {
   if (message) return "message";
   if (serviceToPaste) return "offer";
   if (suite) return "apps";
-  if (requested || approved.length > 0 || connected) return "actions";
-  return "search";
+  return "actions";
 }
 
 function PickerModes({
@@ -597,10 +603,7 @@ function BitwardenSearch({
   const muted = { color: theme.colors.foregroundMuted };
   return (
     <View style={{ gap: 8 }}>
-      <Text style={muted}>
-        Search for secrets. Only the ID is added to your chat draft, so bots never see the secret
-        value.
-      </Text>
+      {connected && <Text style={muted}>Search by name or ID to find a secret.</Text>}
       {!connected && (
         <ConnectionStatus
           foreground={{ color: theme.colors.foreground }}
@@ -756,6 +759,8 @@ function ActionLists({
   secrets,
   query,
   connected,
+  guideStep,
+  onDraftSearch,
   theme,
   foreground,
   muted,
@@ -777,6 +782,8 @@ function ActionLists({
   query: string;
   connected: boolean;
   showAppSignIn: boolean;
+  guideStep: ReturnType<typeof firstActionStep>;
+  onDraftSearch(): void;
   theme: PluginButtonContentProps["theme"];
   foreground: TextColor;
   muted: TextColor;
@@ -789,8 +796,10 @@ function ActionLists({
   onDismiss(): void;
   onRevoke(selections: readonly Selection[]): void;
 }) {
-  const showSecrets = connected && !showAppSignIn;
-  if (!requested && approved.length === 0 && !showSecrets) return null;
+  const searching = Boolean(query.trim());
+  const showSecrets = connected && !showAppSignIn && searching;
+  const showGuide = !showAppSignIn && !showSecrets && !requested;
+  if (!requested && approved.length === 0 && !showSecrets && !showGuide) return null;
   return (
     <ScrollView
       style={{ maxHeight: 320 }}
@@ -822,11 +831,13 @@ function ActionLists({
           onRevoke={onRevoke}
         />
       )}
+      {showGuide && (
+        <FirstActionGuide theme={theme} step={guideStep} onDraftSearch={onDraftSearch} />
+      )}
       {showSecrets && (
         <SecretButtons
           key={query}
           secrets={secrets}
-          searching={Boolean(query.trim())}
           theme={theme}
           busy={busy || refreshing}
           onApprove={onApprove}
@@ -841,7 +852,6 @@ function ActionLists({
 
 function SecretButtons({
   secrets,
-  searching,
   theme,
   busy,
   onApprove,
@@ -850,7 +860,6 @@ function SecretButtons({
   onRevoke,
 }: {
   secrets: SecretRows;
-  searching: boolean;
   theme: PluginButtonContentProps["theme"];
   busy: boolean;
   onApprove(entry: Catalog["entries"][number]): void;
@@ -863,9 +872,7 @@ function SecretButtons({
   const muted = { color: theme.colors.foregroundMuted };
   return (
     <View style={{ gap: 1 }}>
-      {!secrets.length && (
-        <Text style={muted}>{searching ? "No matching secrets." : "No accessible secrets."}</Text>
-      )}
+      {!secrets.length && <Text style={muted}>No matching secrets.</Text>}
       {secrets.slice(0, limit).map((row) => (
         <SecretRow
           key={row.secret.secretId}
