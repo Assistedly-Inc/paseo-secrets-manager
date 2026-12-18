@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { Pressable, Text, View } from "react-native";
 import type { catalog } from "../shared/contracts.js";
 import { actionDescription, actionTitle } from "./action-copy.js";
-import { SecretNameLink } from "./secret-name-link.js";
+import { SecretIdLink } from "./secret-id-link.js";
 
 export interface TextColor {
   color: string;
@@ -21,7 +21,7 @@ export function ActionRow({
   onApprove,
   linkColor,
   credentialNames,
-  onAddName,
+  onAddId,
 }: {
   entry: z.output<typeof catalog.output>["entries"][number];
   requested?: boolean;
@@ -33,29 +33,30 @@ export function ActionRow({
   onApprove(): void;
   linkColor: string;
   credentialNames: ReadonlyMap<string, string>;
-  onAddName(name: string): void;
+  onAddId(id: string): void;
 }) {
   const [details, setDetails] = useState(false);
   const basic = entry.auth === "basic" || entry.auth === "dataforseo-keyword-overview";
   const primaryLabel = basic ? "Password:" : "Primary credential:";
   const secondaryLabel = basic ? "Login:" : "Secondary credential:";
   const query = requestedQuery ?? entry.query;
+  const showDetailsLabel = query ? "Review search query" : "View action details";
   const canApprove = !entry.queryFromRequest || Boolean(requested && requestedQuery);
   return (
     <View style={{ gap: 4 }}>
       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 6 }}>
         {requested && <Text style={{ color: green, fontWeight: "600" }}>Requested:</Text>}
-        <SecretNameLink
+        <SecretIdLink
           name={entry.name}
+          id={entry.secretId}
           color={linkColor}
           disabled={disabled}
-          onAddName={onAddName}
+          onAddId={onAddId}
         />
       </View>
       <Text style={foreground}>
         {entry.action} · {actionTitle(entry)}
       </Text>
-      <Text style={muted}>{actionDescription(entry)}</Text>
       <Text selectable style={foreground}>
         {entry.method} {entry.url}
       </Text>
@@ -63,21 +64,22 @@ export function ActionRow({
       {entry.keywords && (
         <Text style={foreground}>U.S. English keywords: {entry.keywords.join(", ")}</Text>
       )}
-      {query && (
-        <Text selectable style={foreground}>
-          {requestedQuery ? "Search to send to Firecrawl:" : "Configured search:"} {query}
-        </Text>
-      )}
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: details }}
         onPress={() => setDetails(!details)}
         style={{ minHeight: 32, justifyContent: "center" }}
       >
-        <Text style={foreground}>{details ? "Hide action details" : "View action details"}</Text>
+        <Text style={foreground}>{details ? "Hide action details" : showDetailsLabel}</Text>
       </Pressable>
       {details && (
         <View style={{ gap: 4 }}>
+          <Text style={muted}>{actionDescription(entry)}</Text>
+          {query && (
+            <Text selectable style={foreground}>
+              Search query: {query}
+            </Text>
+          )}
           <Text selectable style={foreground}>
             Authentication: {entry.auth}
           </Text>
@@ -87,11 +89,12 @@ export function ActionRow({
               style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 6 }}
             >
               <Text style={foreground}>{index === 0 ? primaryLabel : secondaryLabel}</Text>
-              <SecretNameLink
+              <SecretIdLink
                 name={index === 0 ? entry.name : (credentialNames.get(id) ?? "")}
+                id={id}
                 color={linkColor}
                 disabled={disabled}
-                onAddName={onAddName}
+                onAddId={onAddId}
               />
             </View>
           ))}

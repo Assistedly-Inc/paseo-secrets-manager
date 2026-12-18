@@ -1,15 +1,26 @@
 {
   "id": "bitwarden",
   "name": "Paseo Secret Pass",
-  "description": "Use host-approved Bitwarden Secrets Manager credentials without returning secret values.",
+  "description": "Don’t let bots see your secrets: sign in to supported apps in your browser and approve Bitwarden credential use without sharing secret values in chat.",
   "icon": "assets/icon.png",
   "media": [
-    "assets/machine-account-token.png",
-    "assets/connect-bitwarden.png",
-    "assets/find-service.png"
+    "assets/gallery-review.png",
+    "assets/gallery-result.png",
+    "assets/gallery-apps.png",
+    "assets/gallery-app-connected.png",
+    "assets/gallery-connect.png",
+    "assets/gallery-search.png",
+    "assets/gallery-draft.png"
   ],
   "requirements": {
     "paseo": ">=0.19.1"
   },
-  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]]
+  "build": [
+    [
+      "npm",
+      "ci",
+      "--omit=dev",
+      "--ignore-scripts"
+    ]
+  ]
 }

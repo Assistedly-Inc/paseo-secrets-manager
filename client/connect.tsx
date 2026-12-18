@@ -6,21 +6,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { listSecrets } from "../shared/contracts.js";
-import { loginProvider, serviceNames } from "../shared/services.js";
 import { MachineTokenDialog } from "./token-form.js";
 
 type Secrets = NonNullable<z.output<typeof listSecrets.output>["secrets"]>;
 const shown = 50;
-
-function secretHint(provider: ReturnType<typeof loginProvider>, actions: readonly string[]) {
-  if (provider) return `Authenticate ${serviceNames[provider]} from Secrets in a chat`;
-  return actions.length === 0 ? "" : `used by ${actions.join(", ")}`;
-}
-
-function selectionHint(choice: { name: string; actions: readonly string[] }) {
-  if (loginProvider(choice.name)) return ". Open Secrets in a chat to authenticate.";
-  return choice.actions.length === 0 ? "" : ". Approve it from the Secrets pill in a chat.";
-}
 
 /** Connect screen: paste the machine token once, then pick from the secrets it can see. */
 export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
@@ -77,7 +66,6 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
   const matches = (secrets ?? []).filter(({ name, secretId }) =>
     `${name} ${secretId}`.toLowerCase().includes(filter),
   );
-  const choice = secrets?.find(({ secretId }) => secretId === selected);
 
   return (
     <View style={{ gap: 12 }}>
@@ -147,44 +135,38 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
                 ]}
               />
               {matches.length === 0 ? <Text style={muted}>No matching secrets.</Text> : null}
-              {matches.slice(0, limit).map(({ secretId, name, actions }) => {
-                const active = secretId === selected;
-                const hint = secretHint(loginProvider(name), actions);
-                return (
-                  <Pressable
-                    key={secretId}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: active, disabled: busy }}
-                    disabled={busy}
-                    onPress={() => setSelected(secretId)}
-                    style={{
-                      borderWidth: 1,
-                      borderRadius: 8,
-                      padding: 10,
-                      gap: 2,
-                      borderColor: active ? theme.colors.accent : theme.colors.border,
-                      backgroundColor: active ? theme.colors.surface2 : theme.colors.surface1,
-                    }}
-                  >
-                    <Text style={foreground}>
-                      {active ? "✓ " : ""}
-                      {name}
-                    </Text>
-                    <Text style={muted}>
-                      …{secretId.slice(-8)}
-                      {hint && ` · ${hint}`}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+              <View style={{ gap: 1 }}>
+                {matches.slice(0, limit).map(({ secretId, name }) => {
+                  const active = secretId === selected;
+                  const label = name.trim() || "Unnamed secret";
+                  return (
+                    <Pressable
+                      key={secretId}
+                      accessibilityRole="radio"
+                      accessibilityLabel={label}
+                      accessibilityState={{ checked: active, disabled: busy }}
+                      disabled={busy}
+                      onPress={() => setSelected(secretId)}
+                      style={{
+                        borderWidth: 1,
+                        borderRadius: 6,
+                        paddingHorizontal: 8,
+                        minHeight: 30,
+                        justifyContent: "center",
+                        borderColor: active ? theme.colors.accent : theme.colors.border,
+                        backgroundColor: active ? theme.colors.surface2 : theme.colors.surface1,
+                      }}
+                    >
+                      <Text numberOfLines={1} ellipsizeMode="tail" style={foreground}>
+                        {active ? "✓ " : ""}
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
               {matches.length > limit ? (
                 <Button title="Show more" onPress={() => setLimit(limit + shown)} />
-              ) : null}
-              {choice ? (
-                <Text accessibilityLiveRegion="polite" style={foreground}>
-                  Selected: {choice.name}
-                  {selectionHint(choice)}
-                </Text>
               ) : null}
             </>
           )}

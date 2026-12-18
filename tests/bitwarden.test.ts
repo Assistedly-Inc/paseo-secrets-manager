@@ -721,6 +721,13 @@ test("discovery matches service, aliases, and credential names without exposing 
       },
     ],
   });
+  expect((await find.execute({ lookup: secretId }, context("chat"))).structuredContent).toEqual(
+    results.structuredContent,
+  );
+  expect(
+    (await find.execute({ lookup: secretId, secretId: usernameId }, context("chat")))
+      .structuredContent,
+  ).toEqual({ status: "no_match", matches: [], truncated: false });
   for (const lookup of ["FIRECRAWL_SEARCH", "Web Research", "Service health"]) {
     expect((await find.execute({ lookup }, context("chat"))).structuredContent).toMatchObject({
       status: "matched",

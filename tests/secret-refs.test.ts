@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { appendServiceName } from "../client/service-draft.js";
 import {
+  appendSecretId,
   matchingSecrets,
   replaceMention,
   trailingMention,
@@ -15,15 +15,16 @@ test("search finds accessible credentials by name or ID without action configura
   expect(matchingSecrets([github, firecrawl], "5344EB")).toEqual([firecrawl]);
 });
 
-test("an @ suggestion replaces only the trailing query and inserts only the record name", () => {
+test("an @ suggestion replaces only the trailing query and inserts only the ID", () => {
   const draft = "Use @file for context. Then use @Firecrawl";
   expect(trailingMention("@")).toEqual({ query: "", start: 0 });
   expect(trailingMention(draft)?.query).toBe("Firecrawl");
-  expect(replaceMention(draft, draft, firecrawl.name)).toBe(
-    `Use @file for context. Then use ${firecrawl.name} `,
+  expect(replaceMention(draft, draft, firecrawl.secretId)).toBe(
+    `Use @file for context. Then use ${firecrawl.secretId} `,
   );
-  expect(replaceMention(`${draft} updated`, draft, firecrawl.name)).toBeNull();
-  expect(replaceMention(draft, draft, " ")).toBeNull();
+  expect(replaceMention(`${draft} updated`, draft, firecrawl.secretId)).toBeNull();
+  expect(replaceMention(draft, draft, firecrawl.name)).toBeNull();
+  expect(appendSecretId("Use this record:", firecrawl.name)).toBeNull();
 });
 
 test("emails, paths, and mentions not at the end of a draft do not trigger search", () => {
@@ -74,12 +75,12 @@ test("secret buttons show names by default, including credentials without an act
   ).toEqual([github]);
 });
 
-test("an unconfigured secret can be found by ID and its name appended without replacing text", () => {
+test("an unconfigured secret can be found by ID and its ID appended without replacing text", () => {
   const [row] = secretButtonRows({ ...catalog, entries: [] }, [], undefined, "BEA4DC7D");
   expect(row.secret).toEqual(cloudflare);
   expect(row.configured).toBe(false);
-  expect(appendServiceName("Use this record:", row.secret.name)).toBe(
-    `Use this record: ${cloudflare.name}`,
+  expect(appendSecretId("Use this record:", row.secret.secretId)).toBe(
+    `Use this record: ${cloudflare.secretId}`,
   );
 });
 

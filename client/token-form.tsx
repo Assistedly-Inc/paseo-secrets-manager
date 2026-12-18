@@ -88,8 +88,8 @@ export function MachineTokenDialog({ theme, host, onConnected, onClose }: TokenD
     >
       <Modal.Content>
         <Text style={{ color: theme.colors.foregroundMuted }}>
-          Use a read-only Bitwarden Secrets Manager machine-account token. You’ll need to enter it
-          again in a new Paseo session.
+          Use a read-only Bitwarden Secrets Manager machine-account token. You can reuse the same
+          token in a new Paseo session until it expires or is revoked.
         </Text>
         <Pressable accessibilityRole="link" onPress={openMachineAccounts}>
           <Text style={{ color: colors.accent, textDecorationLine: "underline" }}>

@@ -21,6 +21,31 @@ export const serviceNames = {
   "google-slides": "Google Slides",
   "google-tasks": "Google Tasks",
   "google-keep": "Google Keep",
+  youtube: "YouTube",
+  attio: "Attio",
+  bitbucket: "Bitbucket",
+  confluence: "Confluence",
+  dropbox: "Dropbox",
+  fathom: "Fathom",
+  gitlab: "GitLab",
+  hubspot: "HubSpot",
+  jira: "Jira",
+  linear: "Linear",
+  linkedin: "LinkedIn",
+  "microsoft-onenote": "Microsoft OneNote",
+  "microsoft-word": "Microsoft Word",
+  monday: "monday.com",
+  notion: "Notion",
+  "outlook-calendar": "Outlook Calendar",
+  "outlook-mail": "Outlook Mail",
+  salesforce: "Salesforce",
+  sentry: "Sentry",
+  supabase: "Supabase",
+  todoist: "Todoist",
+  webflow: "Webflow",
+  x: "X",
+  "zoho-crm": "Zoho CRM",
+  zoom: "Zoom",
 } as const;
 type Provider = keyof typeof serviceNames;
 const ids = Object.keys(serviceNames) as Provider[];
@@ -32,6 +57,13 @@ aliases.set("google", "gmail");
 aliases.set("google gmail", "gmail");
 aliases.set("google mail", "gmail");
 aliases.set("google workspace admin", "google-admin");
+aliases.set("atlassian jira", "jira");
+aliases.set("atlassian confluence", "confluence");
+aliases.set("onenote", "microsoft-onenote");
+aliases.set("monday.com", "monday");
+aliases.set("microsoft outlook mail", "outlook-mail");
+aliases.set("microsoft outlook calendar", "outlook-calendar");
+aliases.set("twitter", "x");
 
 export function loginProvider(name: string): LoginProvider | null {
   const normalized = name

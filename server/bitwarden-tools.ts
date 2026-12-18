@@ -51,7 +51,7 @@ export function bitwardenAgentTools(approvals: Approvals) {
     defineAgentTool({
       name: "bitwarden_request_approval",
       description:
-        "Request and run one host-configured action by exact name. For natural-language requests, use bitwarden_find_actions first; use inputs.query only for actions that require it. When the user specifies a Bitwarden ID, pass it as secretId to require that the action use it; never drop it to retry a mismatch. Before calling, tell the user to open Secrets in this chat and select Approve once after reviewing the request. The call waits up to four minutes. Approval automatically runs only this action and returns its result here. Do not list approvals or run the action again. If denied, cancelled, or expired, do not retry automatically.",
+        "Request and run one host-configured action by exact name. For natural-language requests, use bitwarden_find_actions first; use inputs.query only for actions that require it. When the user specifies a Bitwarden ID, pass it as secretId to require that the action use it; never drop it to retry a mismatch. Before calling, tell the user to open Secrets & sign-in in this chat and select Approve once after reviewing the request. The call waits up to four minutes. Approval automatically runs only this action and returns its result here. Do not list approvals or run the action again. If denied, cancelled, or expired, do not retry automatically.",
       input: z
         .object({
           action: actionName,
@@ -71,7 +71,7 @@ export function bitwardenAgentTools(approvals: Approvals) {
     defineAgentTool({
       name: "bitwarden_find_actions",
       description:
-        "Find eligible Bitwarden-backed actions when the user names a service or secret in plain language. Pass the service, credential name, action name, or alias as lookup, not the full prompt. If the user specifies a Bitwarden ID, pass it as secretId and keep it in the subsequent approval request. Discovery does not grant permission or run an action. If multiple actions fit the task, ask the user which one to use. For a new web search choose a matching action that accepts query input, not a preset. If no match exists, explain that no eligible host-configured action matches; do not guess action names or ask for secret values.",
+        "Find eligible Bitwarden-backed actions when the user names a service or secret in plain language. Pass the service, credential name, action name, or alias as lookup, not the full prompt. If the only reference is a Bitwarden ID, pass that ID as lookup. Always keep a user-specified Bitwarden ID as secretId in the subsequent approval request. Discovery does not grant permission or run an action. If multiple actions fit the task, ask the user which one to use. For a new web search choose a matching action that accepts query input, not a preset. If no match exists, explain that no eligible host-configured action matches; do not guess action names or ask for secret values.",
       input: discoveryInput,
       execute: (input, { signal }) => answer(() => approvals.findActions(input, signal)),
     }),

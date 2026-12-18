@@ -3,6 +3,7 @@ import { z } from "zod";
 import { envelopeSchema, ticketSchema } from "./sealing.js";
 import { actionInputs } from "./action-inputs.js";
 import { providers } from "./services.js";
+import { zapierSignInInput, zapierSignInResult } from "./zapier-sign-in.js";
 
 export const secretId = z
   .string()
@@ -120,8 +121,20 @@ export const saveMachineToken = defineRpc({
   output: z.object({ accessible: z.number().int(), secrets: secretRows }).strict(),
 });
 
+export const signInOptions = defineRpc({
+  name: "bitwarden.authentication.providers",
+  input: z.object({}).strict(),
+  output: z.object({ providers: z.array(providers), zapierConfigured: z.boolean() }),
+});
+
 export const launchAuthentication = defineRpc({
   name: "bitwarden.authentication.launch",
   input: z.object({ provider: providers }).strict(),
   output: z.object({ status: z.enum(["already_connected", "consent_opened", "unavailable"]) }),
+});
+
+export const zapierSignIn = defineRpc({
+  name: "bitwarden.authentication.zapier",
+  input: zapierSignInInput,
+  output: zapierSignInResult,
 });

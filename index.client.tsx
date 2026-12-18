@@ -29,8 +29,12 @@ export default function contribute(client: PluginClientContext) {
   const lifetime = new AbortController();
   let pending = new Set<string>();
   function presentation(needsApproval: boolean) {
-    const label = needsApproval ? "Secrets · Approval needed" : "Secrets";
-    return { label, title: label, icon: needsApproval ? SecretsApprovalIcon : SecretsKeyIcon };
+    const label = needsApproval ? "Secrets · Approval needed" : "Secrets & sign-in";
+    return {
+      label,
+      title: needsApproval ? label : "Search Bitwarden secrets or sign in to apps",
+      icon: needsApproval ? SecretsApprovalIcon : SecretsKeyIcon,
+    };
   }
   function updatePending(agentIds: string[]) {
     const previous = pending;

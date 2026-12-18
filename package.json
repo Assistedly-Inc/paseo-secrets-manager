@@ -35,12 +35,13 @@
     "format:check": "oxfmt --check ."
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@napi-rs/keyring": "2.1.2",
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.2.0",
     "@scure/base": "2.2.0",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.19.1",

@@ -45,8 +45,8 @@ function Suggestions({ theme, query }: PluginComposerItemProps & { query: string
   const matches = matchingSecrets(secrets ?? [], query)
     .filter(({ name }) => name.trim())
     .slice(0, 5);
-  function choose(name: string) {
-    const next = replaceMention(composer.prompt, prompt, name);
+  function choose(id: string) {
+    const next = replaceMention(composer.prompt, prompt, id);
     if (next === null) return;
     composer.setPrompt(next);
     void composer
@@ -62,16 +62,14 @@ function Suggestions({ theme, query }: PluginComposerItemProps & { query: string
       </Text>
     );
   if (secrets === null)
-    return (
-      <Text style={foreground}>Connect from the Bitwarden picker to insert record names.</Text>
-    );
+    return <Text style={foreground}>Connect from the Bitwarden picker to insert record IDs.</Text>;
   return (
     <View style={{ gap: 5 }}>
       <Text style={foreground}>
-        {matches.length ? "Bitwarden · Insert record name" : "No matching Bitwarden secrets."}
+        {matches.length ? "Bitwarden · Insert record ID" : "No matching Bitwarden secrets."}
       </Text>
       {matches.map(({ name, secretId }) => (
-        <Pressable key={secretId} accessibilityRole="button" onPress={() => choose(name)}>
+        <Pressable key={secretId} accessibilityRole="button" onPress={() => choose(secretId)}>
           <Text style={foreground}>{name}</Text>
         </Pressable>
       ))}
