@@ -3,6 +3,7 @@ import { z } from "zod";
 import { envelopeSchema, ticketSchema } from "./sealing.js";
 import { actionInputs } from "./action-inputs.js";
 import { providers } from "./services.js";
+import { listSpreadsheetsInput, spreadsheetPage } from "./spreadsheets.js";
 import { zapierSignInInput, zapierSignInResult } from "./zapier-sign-in.js";
 
 export const secretId = z
@@ -137,4 +138,33 @@ export const zapierSignIn = defineRpc({
   name: "bitwarden.authentication.zapier",
   input: zapierSignInInput,
   output: zapierSignInResult,
+});
+
+export const spreadsheetRequests = defineSubscription({
+  name: "bitwarden.spreadsheets.pending",
+  input: z.object({}).strict(),
+  event: z.object({ agentIds: z.array(agentId) }).strict(),
+});
+export const spreadsheetRequest = defineRpc({
+  name: "bitwarden.spreadsheets.request",
+  input: z.object({ agentId }).strict(),
+  output: z.object({
+    request: z.object({ id: z.uuid(), expiresAt: z.number(), nextPage: z.boolean() }).nullable(),
+  }),
+});
+export const decideSpreadsheetRequest = defineRpc({
+  name: "bitwarden.spreadsheets.decide",
+  input: z.object({ agentId, requestId: z.uuid(), approve: z.boolean() }).strict(),
+  output: z.object({ accepted: z.boolean() }),
+});
+
+// This subscription is opened only by the explicit "Approve once" UI action.
+// Closing that UI releases it and cancels the in-flight request.
+export const browseSpreadsheets = defineSubscription({
+  name: "bitwarden.spreadsheets.browse",
+  input: listSpreadsheetsInput.extend({ agentId, approved: z.literal(true) }).strict(),
+  event: z.discriminatedUnion("status", [
+    z.object({ status: z.literal("ready"), page: spreadsheetPage }),
+    z.object({ status: z.literal("error"), message: z.string() }),
+  ]),
 });
