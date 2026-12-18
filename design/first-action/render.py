@@ -12,6 +12,8 @@ FONT_NAMES = ('Arial.ttf', 'Arial Bold.ttf') if FONT_DIR.exists() else (
 )
 BG, CARD, LINE = '#0d1c18', '#182c25', '#355247'
 INK, MUTED, GREEN, ORANGE = '#f2faf6', '#aec8bd', '#c8fc96', '#ffb585'
+SAMPLE_ID = '00000000-0000-4000-8000-000000000001'
+PROMPT = 'Find Paseo plugin documentation with Firecrawl'
 
 
 def draw_frame(step, phase):
@@ -30,20 +32,32 @@ def draw_frame(step, phase):
         box(x, y, w, 46, color)
         text(x+15, y+12, label, 22, BG, True)
 
-    titles = ('Connect Bitwarden', 'Sign in to Firecrawl', 'Add the record ID to chat',
-              'Review and approve once')
+    titles = ('Connect Bitwarden', 'Sign in to Firecrawl', 'Copy the record ID',
+              'Send it in Paseo chat', 'See the agent’s answer')
     footers = ('Paste the machine token into setup, not chat.',
-               'Save the key in Bitwarden. Admin setup is separate.',
-               'Only the ID is added. Nothing is sent.',
-               'After sending, check the destination and query.')
+               'Save the API key in Bitwarden. Admin setup is separate.',
+               'Select the record to add just its ID to the draft.',
+               'The ID is added. You choose when to send.',
+               'Sample reply after approval. No key in chat.')
+
+    def chat_message(label):
+        text(43, 112, 'PASEO CHAT', 20, GREEN, True)
+        box(43, 143, 634, 89, BG, LINE)
+        text(58, 150, label, 17, MUTED, True)
+        text(58, 170, PROMPT, 22)
+        text(58, 198, SAMPLE_ID, 25, GREEN, True)
+
     d.rounded_rectangle((1, 1, 718, 358), radius=17, outline=LINE, width=2)
     text(25, 19, 'SECRET PASS  /  SAMPLE DATA', 19, GREEN, True)
-    text(646, 18, f'{step+1} / 4', 22, MUTED, True)
+    text(646, 18, f'{step+1} / 5', 22, MUTED, True)
     text(25, 51, titles[step], 34, INK, True)
     box(24, 100, 672, 196, CARD, LINE)
-    text(25, 310, footers[step], 23, MUTED)
-    for i in range(4):
-        box(25+i*169, 343, 162, 4, GREEN if i <= step else LINE)
+    footer = footers[step]
+    if step == 3 and phase == 1:
+        footer = 'Review the exact query and destination before approving.'
+    text(25, 310, footer, 23, MUTED)
+    for i in range(5):
+        box(25+i*136, 343, 125, 4, GREEN if i <= step else LINE)
 
     if step == 0:
         text(43, 119, 'Bitwarden Secrets Manager access token', 25, INK, True)
@@ -62,40 +76,36 @@ def draw_frame(step, phase):
         text(43, 169, 'Sign in to get an API key', 28, INK, True)
         button(43, 230, 172, 'Sign in', ORANGE)
     elif step == 2:
-        if phase < 2:
-            text(43, 119, 'Secrets & sign-in', 24, INK, True)
-            box(43, 156, 634, 43, BG, LINE)
-            text(58, 166, 'Search: Firecrawl', 22, MUTED)
-            box(43, 213, 634, 63, BG, GREEN if phase else LINE)
-            text(58, 231, 'Firecrawl API key', 25, GREEN, True)
-            d.line((58, 259, 251, 259), fill=GREEN, width=2)
-            if phase:
-                text(492, 234, 'Click record name', 20, MUTED)
-                d.polygon([(261,246), (266,278), (273,270), (282,280), (288,275),
-                           (279,265), (291,263)], fill=INK, outline=BG, width=2)
+        text(43, 119, 'Secrets & sign-in', 22, MUTED)
+        text(43, 162, 'Firecrawl API key', 26, GREEN, True)
+        d.line((43, 190, 251, 190), fill=GREEN, width=2)
+        d.polygon([(258,172), (264,199), (270,193), (278,202), (284,197),
+                   (276,188), (286,186)], fill=INK, outline=BG, width=2)
+        box(43, 216, 634, 54, BG, GREEN)
+        text(58, 230, SAMPLE_ID, 26, GREEN, True)
+    elif step == 3:
+        chat_message('DRAFT' if phase == 0 else 'YOU · SENT')
+        if phase == 0:
+            button(560, 246, 116, 'Send  ↑')
         else:
-            text(43, 119, 'Paseo chat draft', 25, GREEN, True)
-            box(43, 156, 634, 122, BG, GREEN)
-            text(58, 170, 'Find Paseo plugin documentation with Firecrawl', 23, MUTED)
-            text(58, 205, '00000000-0000-4000-8000-000000000001', 28, GREEN, True)
-            text(58, 243, 'Bitwarden record ID', 20, MUTED)
-            d.line([(619, 257), (630, 246), (641, 257)], fill=MUTED, width=3)
-            d.line([(630, 246), (630, 269)], fill=MUTED, width=3)
+            text(43, 252, 'POST https://api.firecrawl.dev/v2/search', 20, INK, True)
+            text(43, 274, 'Query: Paseo plugin documentation', 19, MUTED)
+            button(493, 245, 184, 'Approve once')
     else:
-        text(43, 119, 'POST  https://api.firecrawl.dev/v2/search', 25, INK, True)
-        text(43, 168, 'Search: Paseo plugin documentation', 26)
-        button(43, 232, 181, 'Approve once')
-        text(245, 245, 'Deny', 21, MUTED)
+        chat_message('YOU')
+        box(43, 237, 634, 55, BG, GREEN)
+        text(58, 243, 'PASEO AGENT', 15, MUTED, True)
+        text(58, 261, 'I used Firecrawl to find the Paseo plugin docs.', 24, INK, True)
     return image
 
 
-scenes = [(0, 0), (0, 1), (1, 0), (2, 0), (2, 1), (2, 2), (3, 0)]
+scenes = [(0, 0), (0, 1), (1, 0), (2, 0), (3, 0), (3, 1), (4, 0)]
 frames = [draw_frame(step, phase) for step, phase in scenes]
 gif = ROOT / 'assets/first-approved-action.gif'
 poster = ROOT / 'assets/first-approved-action-poster.png'
 frames[0].save(gif, save_all=True, append_images=frames[1:], loop=0,
-               duration=[700, 1100, 1500, 1000, 650, 2700, 2250], disposal=1)
-frames[scenes.index((2, 2))].save(poster, optimize=True)
+               duration=[550, 950, 1400, 850, 1550, 2000, 2500], disposal=1)
+frames[scenes.index((4, 0))].save(poster, optimize=True)
 lines = ['// Generated by design/first-action/render.py. No live credentials or URLs are fetched.']
 for name, mime, path in [('walkthroughGif', 'gif', gif), ('walkthroughPoster', 'png', poster)]:
     data = base64.b64encode(path.read_bytes()).decode('ascii')
