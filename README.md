@@ -8,6 +8,8 @@ Paseo Secret Passwords & Secrets Manager keeps your credentials secret, by only 
 
 That means your secrets remain secret.
 
+![Connect your apps right in Paseo and NEVER reveal secrets]([https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-app-connected.png](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-apps.png)
+
 It's simple to use, too!
 
 <ul>
