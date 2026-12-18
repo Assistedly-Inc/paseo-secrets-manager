@@ -4,6 +4,8 @@ Never let your bots see your secrets!
 
 Paseo Secret Passwords & Secrets Manager keeps your credentials secret, by only printing Bitwarden Secrets IDs in chats.
 
+![Add Bitwarden secrets or authenticate Google, Microsoft, Hubspot and other services without ever revealing secrets or passwords!](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-app-connected.png)
+
 That means your secrets remain secret.
 
 It's simple to use, too!
