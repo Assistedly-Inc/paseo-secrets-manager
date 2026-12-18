@@ -8,7 +8,7 @@ import { SecretsApprovalIcon, SecretsKeyIcon } from "./client/connection-icon.js
 import { BitwardenSettings } from "./client/connect.js";
 import { BitwardenMention } from "./client/mention.js";
 import { BitwardenPicker } from "./client/picker.js";
-import { pendingRequests } from "./shared/contracts.js";
+import { pendingRequests, spreadsheetRequests } from "./shared/contracts.js";
 
 export default function contribute(client: PluginClientContext) {
   client.addSettingsScreen({
@@ -44,11 +44,39 @@ export default function contribute(client: PluginClientContext) {
       if (needsApproval !== previous.has(id)) pill.update(presentation(needsApproval));
     }
   }
+  let bitwardenPending: string[] = [];
+  let spreadsheetPending: string[] = [];
+  function updateBoth() {
+    updatePending([...bitwardenPending, ...spreadsheetPending]);
+  }
+  const spreadsheetSubscription = client.subscribe(
+    spreadsheetRequests,
+    {},
+    ({ agentIds }) => {
+      spreadsheetPending = agentIds;
+      updateBoth();
+    },
+    {
+      onClosed: () => {
+        spreadsheetPending = [];
+        updateBoth();
+      },
+    },
+  );
+  void spreadsheetSubscription.ready.catch(() => undefined);
   const pendingSubscription = client.subscribe(
     pendingRequests,
     {},
-    ({ agentIds }) => updatePending(agentIds),
-    { onClosed: () => updatePending([]) },
+    ({ agentIds }) => {
+      bitwardenPending = agentIds;
+      updateBoth();
+    },
+    {
+      onClosed: () => {
+        bitwardenPending = [];
+        updateBoth();
+      },
+    },
   );
   void pendingSubscription.ready.catch(() => undefined);
   function remove(id: string) {
@@ -95,6 +123,7 @@ export default function contribute(client: PluginClientContext) {
     .catch(() => undefined);
   return () => {
     pendingSubscription();
+    spreadsheetSubscription();
     removeMention();
     lifetime.abort();
     for (const id of pills.keys()) remove(id);

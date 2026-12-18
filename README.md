@@ -93,6 +93,14 @@ You can also ask in a new interactive chat: **“Connect Slack in Zapier.”** I
 
 **Running actions is separate.** This sign-in flow discovers apps, checks account status, and prepares browser consent. It does not enable actions, set a default account, run actions, or make Zapier credentials available to Bitwarden or OneCLI. To let agents use the linked app, configure a separately scoped [Zapier MCP](https://docs.zapier.com/mcp/overview/how-tools-work) action connection in the intended client. Start with one approved read action (for example, Slack search), verify the exact action schema and the selected Zapier account, and use managed mode where a fixed action list is required. Avoid bulk provisioning when agents should not have write access. A catalog match is not proof an action is enabled, the account is linked, or that a particular agent is allowed to use it.
 
+## List Google spreadsheets in Secrets
+
+Open **Secrets & sign-in → Google → List spreadsheets**, then select **Approve once**. Names and IDs appear in Secrets only. No chat draft, terminal command, spreadsheet contents, or Bitwarden connection is needed. If more results are available, select **Approve next page** to read up to 50 more.
+
+This uses the host’s configured **OneCLI agent** and its authorized Google Drive connection. The host administrator should grant read-only Drive metadata access to the intended account and configure an HTTPS proxy (or a trusted loopback proxy). Signing in to Google Sheets, Gmail, or Zapier does not grant Drive access. The plugin rejects remote plaintext proxies before contacting Drive.
+
+If you ask for the list **in chat** instead, the chat tool requests its own approval in Secrets. Approving that separate request returns the metadata to the chat agent.
+
 ## Authorize in OneCLI for CLI or direct API access
 
 In chat, explicitly name OneCLI when you need CLI or direct API credentials. The Google and Microsoft icon panels can also use OneCLI for advertised apps such as YouTube or Outlook Mail. For apps outside those panels, such as GitHub or Notion, ask for OneCLI sign-in in chat. A listed provider may still need an OAuth client configured by the OneCLI administrator. Finish consent on the Mac running Paseo, then select the app again to check the connection. Remote and non-macOS users can use the OneCLI plugin’s connections screen to open consent on their own device.

@@ -30,6 +30,8 @@ import { appendServiceName } from "./service-draft.js";
 import { ActionRow, type TextColor } from "./action-row.js";
 import { AppSignIn } from "./app-sign-in.js";
 import { OffButton, SecretRow } from "./secret-row.js";
+import { SpreadsheetShortcut } from "./spreadsheet-browser.js";
+import { SpreadsheetReview } from "./spreadsheet-review.js";
 import { ServiceOffer } from "./service-offer.js";
 import { appendSecretId, secretButtonRows } from "./secret-refs.js";
 import type { SignInSuite } from "./sign-in-apps.js";
@@ -333,6 +335,7 @@ function Picker({
         moreOpen={moreOpen}
         onMoreChange={setMoreOpen}
       />
+      <SpreadsheetReview agentId={agentId} theme={theme} now={now} />
       {!showAppSignIn &&
         withUnplug(
           "search",
@@ -382,7 +385,10 @@ function Picker({
       {suite &&
         withUnplug(
           "apps",
-          <AppSignIn key={suite} suite={suite} theme={theme} busy={busy} onAuthenticate={launch} />,
+          <View key={suite} style={{ gap: 8 }}>
+            <SpreadsheetShortcut suite={suite} agentId={agentId} theme={theme} />
+            <AppSignIn suite={suite} theme={theme} busy={busy} onAuthenticate={launch} />
+          </View>,
         )}
       {serviceToPaste &&
         withUnplug(
