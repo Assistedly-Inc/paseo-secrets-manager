@@ -1,9 +1,17 @@
-# Paseo Secret Pass
+# Paseo Secret Passwords & Secrets Manager
 
-Open **Secrets & sign-in** above the chat box to do either of these:
+Never let your bots see your secrets!
 
-- **Search Bitwarden secrets** by name or ID. Secret values stay out of chat. If the agent needs to use a configured action, review its destination and approve one use in this chat.
-- Select the **Google** or **Microsoft** icon to browse that provider’s apps and sign in through browser consent, if your host offers them. You do not need to connect Bitwarden first. App sign-in does not grant an agent access.
+Paseo Secret Passwords & Secrets Manager keeps your credentials secret, by only printing Bitwarden Secrets IDs in chats.
+
+That means your secrets remain secret.
+
+It's simple to use, too!
+
+<ul>
+  <li>Open **Secrets & sign-in** above the chat box to do either of these:
+  <li>**Search Bitwarden secrets** by name or ID. Secret values stay out of chat. If the agent needs to use a configured action, review its destination and approve one use in this chat.
+  <li>elect the **Google** or **Microsoft** icon to browse that provider’s apps and sign in through browser consent, if your host offers them. You do not need to connect Bitwarden first. App sign-in does not grant an agent access.
 
 ## Host setup
 
