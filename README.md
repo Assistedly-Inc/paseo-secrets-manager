@@ -29,7 +29,7 @@ Choose **Connect Bitwarden** from the chat’s **Secrets & sign-in** picker or t
 
 Paste the machine-account access token (`BWS_ACCESS_TOKEN`) you [created in Bitwarden Secrets Manager](https://bitwarden.com/help/access-tokens/) into **Enter Bitwarden Secrets Access Token** and select **Go**. Paste it into the connection dialog, not into chat. You can reuse the same token after reconnecting until it expires or is revoked. Bitwarden [web SSO](https://bitwarden.com/help/log-in-to-secrets-manager/) does not replace the machine-account token required by the CLI.
 
-![The Connect to Bitwarden dialog with an empty token field and a link to Machine Accounts](assets/machine-account-token.png)
+![Approve requests so your bots can work...without sacrificing secrets]([assets/machine-account-token.png](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-review.png))
 
 Once connected, type a service name in the **Search Bitwarden secrets** field to filter records and select a row. You can also type the start of a service name after `@` in the chat composer and select a suggestion. This adds only the record ID to your draft; it does not send a message or approve credential use.
 
