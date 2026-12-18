@@ -15,6 +15,7 @@ import {
   type SignInApp,
   type SignInSuite,
 } from "./sign-in-apps.js";
+import { AppConnectionDialog, AppNextSteps } from "./app-connection-dialog.js";
 import { appIcons, serviceStripIcons } from "./sign-in-icons.js";
 
 type Result = z.output<typeof zapierSignIn.output>;
@@ -25,7 +26,7 @@ function resultMessage(result: Result) {
     case "consent_required":
       return `Finish signing in to ${result.service} in your browser, then check the connection here.`;
     case "already_connected":
-      return `${result.service} is connected. This does not grant this chat access.`;
+      return `${result.service} is signed in.`;
     case "not_connected":
       return `${result.service} is not connected yet.`;
     case "choose_app":
@@ -45,7 +46,7 @@ export function AppSignIn({
   theme,
   busy,
   onAuthenticate,
-  onBack,
+  onDraft,
   toolbarControls,
 }: {
   suite: SignInSuite;
@@ -53,7 +54,7 @@ export function AppSignIn({
   theme: PluginButtonContentProps["theme"];
   busy: boolean;
   onAuthenticate(provider: LoginProvider): void;
-  onBack?(): void;
+  onDraft(text: string): void;
   toolbarControls?: ReactNode;
 }) {
   const load = useRpc(signInOptions);
@@ -62,6 +63,7 @@ export function AppSignIn({
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
+  const [dialogApp, setDialogApp] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const [linkError, setLinkError] = useState(false);
   const mounted = useRef(false);
@@ -114,12 +116,12 @@ export function AppSignIn({
       onAuthenticate(route.provider);
       return;
     }
+    setDialogApp(route.app);
     setWorking(true);
     try {
       const response = await signIn({ app: route.app, checkOnly });
       if (!mounted.current) return;
       setResult(response);
-      if (response.status === "consent_required") await openConsent(response.url);
     } catch {
       setResult({ status: "unavailable" });
     } finally {
@@ -128,17 +130,31 @@ export function AppSignIn({
   }
 
   const icons = iconStrip ? serviceStripIcons : appIcons;
-  const feedback = (
-    <ConnectionFeedback
-      result={result}
-      working={working}
-      disabled={disabled}
-      linkError={linkError}
-      foreground={foreground}
-      muted={muted}
-      onLookup={(name, checkOnly) => void start({ name }, checkOnly)}
-      onOpen={(url) => void openConsent(url)}
-    />
+  const feedback = dialogApp && (
+    <AppConnectionDialog
+      title={
+        result?.status === "already_connected"
+          ? `${result.service} is signed in`
+          : `Connect ${dialogApp}`
+      }
+      theme={theme}
+      onClose={() => setDialogApp(null)}
+    >
+      <ConnectionFeedback
+        result={result}
+        working={working}
+        disabled={disabled}
+        linkError={linkError}
+        foreground={foreground}
+        muted={muted}
+        onLookup={(name, checkOnly) => void start({ name }, checkOnly)}
+        onOpen={(url) => void openConsent(url)}
+        onRetry={() => void start({ name: dialogApp })}
+      />
+      {result?.status === "already_connected" && (
+        <AppNextSteps service={result.service} theme={theme} onDraft={onDraft} />
+      )}
+    </AppConnectionDialog>
   );
   function retry() {
     setFailed(false);
@@ -188,7 +204,11 @@ export function AppSignIn({
   ));
   return (
     <View style={{ gap: 8 }}>
-      <DirectoryHeader label={label} theme={theme} onBack={onBack} />
+      {!iconStrip && (
+        <Text accessibilityRole="header" style={[foreground, { fontWeight: "700" }]}>
+          {label} apps
+        </Text>
+      )}
       {iconStrip ? (
         <ServiceToolbar theme={theme} loading={options === null && !failed}>
           {toolbarControls}
@@ -223,43 +243,6 @@ export function AppSignIn({
         />
       )}
       {feedback}
-    </View>
-  );
-}
-
-function DirectoryHeader({
-  label,
-  theme,
-  onBack,
-}: {
-  label: string;
-  theme: PluginButtonContentProps["theme"];
-  onBack?: () => void;
-}) {
-  if (!onBack) return null;
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        flexWrap: "wrap",
-        columnGap: 8,
-      }}
-    >
-      <Text
-        accessibilityRole="header"
-        style={{ color: theme.colors.foreground, fontWeight: "700" }}
-      >
-        {label} apps
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        onPress={onBack}
-        style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}
-      >
-        <Text style={{ color: theme.colors.accent }}>Back to secrets</Text>
-      </Pressable>
     </View>
   );
 }
@@ -471,6 +454,7 @@ function ConnectionFeedback({
   muted,
   onLookup,
   onOpen,
+  onRetry,
 }: {
   result: Result | null;
   working: boolean;
@@ -480,6 +464,7 @@ function ConnectionFeedback({
   muted: { color: string };
   onLookup(name: string, checkOnly?: boolean): void;
   onOpen(url: string): void;
+  onRetry(): void;
 }) {
   if (working)
     return (
@@ -487,7 +472,7 @@ function ConnectionFeedback({
         Checking connection…
       </Text>
     );
-  if (!result) return null;
+  if (!result || result.status === "already_connected") return null;
   return (
     <View style={{ gap: 4 }}>
       <Text accessibilityLiveRegion="polite" style={foreground}>
@@ -498,11 +483,7 @@ function ConnectionFeedback({
           <Button key={name} title={name} disabled={disabled} onPress={() => onLookup(name)} />
         ))}
       {result.status === "consent_required" && (
-        <Button
-          title="Reopen sign-in page"
-          disabled={disabled}
-          onPress={() => onOpen(result.url)}
-        />
+        <Button title="Open sign-in page" disabled={disabled} onPress={() => onOpen(result.url)} />
       )}
       {(result.status === "consent_required" || result.status === "not_connected") && (
         <Button
@@ -510,6 +491,9 @@ function ConnectionFeedback({
           disabled={disabled}
           onPress={() => onLookup(result.service, true)}
         />
+      )}
+      {result.status === "unavailable" && (
+        <Button title="Try again" disabled={disabled} onPress={onRetry} />
       )}
       {linkError && <Text style={foreground}>Could not open the sign-in page automatically.</Text>}
     </View>

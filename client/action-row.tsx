@@ -59,7 +59,7 @@ export function ActionRow({
       color={requested ? linkColor : green}
       filled={Boolean(requested)}
       title={requested ? "Approve once" : "Turn on for one use"}
-      disabled={disabled}
+      disabled={approvalDisabled(disabled, requested, query, details)}
       onPress={onApprove}
     />
   ) : (
@@ -70,9 +70,7 @@ export function ActionRow({
       {requested ? (
         <>
           {query && (
-            <Text numberOfLines={2} style={foreground}>
-              Search: {query}
-            </Text>
+            <Text style={muted}>Open Details to review the exact search before approving.</Text>
           )}
           <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
             {approveButton}
@@ -123,6 +121,15 @@ export function ActionRow({
       {!requested && approveButton}
     </View>
   );
+}
+
+function approvalDisabled(
+  disabled: boolean,
+  requested: boolean | undefined,
+  query: string | undefined,
+  details: boolean,
+) {
+  return disabled || Boolean(requested && query && !details);
 }
 
 function ActionCredentials({

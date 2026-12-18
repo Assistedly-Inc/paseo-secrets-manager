@@ -30,6 +30,7 @@ import { serviceNames, type LoginProvider } from "../shared/services.js";
 import { actionTitle, approvalCopy, successfulApprovalLabel } from "./action-copy.js";
 import { appendServiceName } from "./service-draft.js";
 import { ActionRow, type TextColor } from "./action-row.js";
+import { AppConnectionDialog, AppNextSteps } from "./app-connection-dialog.js";
 import { AppSignIn } from "./app-sign-in.js";
 import { setConnectionStatus } from "./connection-status.js";
 import { DisconnectBitwarden } from "./disconnect-bitwarden.js";
@@ -81,6 +82,7 @@ function Picker({
   const theme = useMemo(() => vaultTheme(hostTheme), [hostTheme]);
   const authenticate = useRpc(launchAuthentication);
   const preferences = useSettings(chatPreferences);
+  const [signedInApp, setSignedInApp] = useState<string | null>(null);
   const [serviceToPaste, setServiceToPaste] = useState<string | null>(null);
   const autoPaste = preferences.status === "ready" && preferences.values.autoPasteService;
   const load = useRpc(catalog);
@@ -236,6 +238,15 @@ function Picker({
     setServiceToPaste(autoPaste && pasteService(service) ? null : service);
   }
 
+  function draftAppTask(text: string) {
+    if (pasteService(text)) {
+      setSignedInApp(null);
+      close();
+      return;
+    }
+    setMessage("Could not find this chat’s draft.");
+  }
+
   function addService(service: string, remember: boolean) {
     if (!pasteService(service)) {
       setMessage("Could not find this chat’s draft.");
@@ -262,8 +273,7 @@ function Picker({
       const service = serviceNames[provider];
       const { status } = await authenticate({ provider });
       if (status === "already_connected") {
-        setMessage(`${service} is connected. This does not grant chat access.`);
-        offerService(service);
+        setSignedInApp(service);
       } else if (status === "consent_opened") {
         setMessage(
           `Finish signing in to ${service} in the host browser, then select ${service} again here to check the connection.`,
@@ -330,6 +340,15 @@ function Picker({
         padding: 12,
       }}
     >
+      {signedInApp && (
+        <AppConnectionDialog
+          title={`${signedInApp} is signed in`}
+          theme={theme}
+          onClose={() => setSignedInApp(null)}
+        >
+          <AppNextSteps service={signedInApp} theme={theme} onDraft={draftAppTask} />
+        </AppConnectionDialog>
+      )}
       <ScrollView
         key={suite ?? "vault"}
         style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }}
@@ -354,11 +373,11 @@ function Picker({
         )}
         <PickerDirectory
           suite={suite}
-          onBack={() => selectSuite(null)}
           appQuery={appQuery}
           theme={theme}
           busy={busy}
           onAuthenticate={launch}
+          onDraft={draftAppTask}
         >
           <ActionLists
             approved={approved}
@@ -412,6 +431,7 @@ function Picker({
               onChange={selectSuite}
               busy={busy}
               onAuthenticate={launch}
+              onDraft={draftAppTask}
             />
           </View>
           <ConnectionControl
@@ -499,18 +519,18 @@ function PickerSearch({
 function PickerDirectory({
   suite,
   appQuery,
-  onBack,
   theme,
   busy,
   onAuthenticate,
+  onDraft,
   children,
 }: {
   suite: SignInSuite | null;
   appQuery: string;
-  onBack(): void;
   theme: PickerProps["theme"];
   busy: boolean;
   onAuthenticate(provider: LoginProvider): void;
+  onDraft(text: string): void;
   children: ReactNode;
 }) {
   if (!suite) return children;
@@ -522,7 +542,7 @@ function PickerDirectory({
       theme={theme}
       busy={busy}
       onAuthenticate={onAuthenticate}
-      onBack={onBack}
+      onDraft={onDraft}
     />
   );
 }
@@ -566,6 +586,7 @@ function ServiceTools({
   onChange,
   busy,
   onAuthenticate,
+  onDraft,
 }: {
   theme: PluginButtonContentProps["theme"];
   expanded: boolean;
@@ -574,6 +595,7 @@ function ServiceTools({
   onChange(suite: SignInSuite | null): void;
   busy: boolean;
   onAuthenticate(provider: LoginProvider): void;
+  onDraft(text: string): void;
 }) {
   const { colors } = theme;
   const modes = [
@@ -586,7 +608,7 @@ function ServiceTools({
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 4 }}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="App sign-in"
+          accessibilityLabel={suite ? "Collapse app sign-in and return to secrets" : "App sign-in"}
           accessibilityState={{ expanded }}
           onPress={onToggle}
           style={({ pressed }) => ({
@@ -612,6 +634,7 @@ function ServiceTools({
             theme={theme}
             busy={busy}
             onAuthenticate={onAuthenticate}
+            onDraft={onDraft}
             toolbarControls={
               <>
                 {modes.map(({ label, target }) => {
