@@ -171,7 +171,7 @@ test("expired and archived approvals fail closed", async () => {
     );
     approvals.add("chat-a", choice, target);
     approvals.revokeAgent("chat-a");
-    expect(approvals.list("chat-a")).toEqual({ request: null, approvals: [] });
+    expect(approvals.list("chat-a")).toEqual({ request: null, approvals: [], recentSecretIds: [] });
     expect(request).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
@@ -253,7 +253,7 @@ test("saved machine tokens are sealed, validated before storage and clear pendin
   });
   expect(token.value).toBe(newToken);
   expect(await actions.eligible(choice)).not.toBe(target);
-  expect(approvals.list("chat-a")).toEqual({ request: null, approvals: [] });
+  expect(approvals.list("chat-a")).toEqual({ request: null, approvals: [], recentSecretIds: [] });
   const replay = await submissions
     .complete(ticket.id, envelope, async () => ({}))
     .catch((error: Error) => error.message);
@@ -294,6 +294,7 @@ test("a Basic-auth POST sends a fixed JSON body and releases only HTTP status, o
     const [, run] = bitwardenAgentTools(approvals);
     const result = await run.execute(job, context("chat-a"));
     expect(result.structuredContent).toEqual({ status: 200 });
+    expect(approvals.list("chat-a").recentSecretIds).toEqual([secretId, usernameId]);
     expect(JSON.stringify(result)).not.toMatch(/fake-(machine|service)-token|fixture@example/);
     expect(request).toHaveBeenCalledExactlyOnceWith(
       url,
@@ -613,6 +614,7 @@ test("one approval sends at most one read even across concurrent runs", async ()
   const { actions, approvals, request } = await fixture();
   const target = await actions.eligible(choice);
   approvals.add("chat-a", choice, target);
+  expect(approvals.list("chat-a").recentSecretIds).toEqual([]);
   const outcomes = await Promise.allSettled([
     approvals.run("chat-a", choice, signal),
     approvals.run("chat-a", choice, signal),
@@ -620,12 +622,17 @@ test("one approval sends at most one read even across concurrent runs", async ()
   expect(outcomes.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
   expect(request).toHaveBeenCalledTimes(1);
   expect(approvals.list("chat-a").approvals[0]).toMatchObject({ used: true, outcome: 200 });
+  expect(approvals.list("chat-a").recentSecretIds).toEqual([secretId]);
+  approvals.revoke("chat-a", choice);
+  expect(approvals.list("chat-a").recentSecretIds).toEqual([secretId]);
   request.mockRejectedValueOnce(new Error("connection lost"));
   approvals.add("chat-a", choice, target);
   await expect(approvals.run("chat-a", choice, signal)).rejects.toThrow();
   await expect(approvals.run("chat-a", choice, signal)).rejects.toThrow();
   expect(request).toHaveBeenCalledTimes(2);
   expect(approvals.list("chat-a").approvals[0]).toMatchObject({ used: true, outcome: "no-result" });
+  approvals.clear();
+  expect(approvals.list("chat-a").recentSecretIds).toEqual([]);
 });
 
 test("an unsupported action does not block connecting or approving a valid neighbor", async () => {
@@ -733,10 +740,13 @@ test("discovery matches service, aliases, and credential names without exposing 
       status: "matched",
     });
   }
-  expect(
-    (await find.execute({ lookup: "Firecrawl", secretId: usernameId }, context("chat")))
-      .structuredContent,
-  ).toEqual({ status: "no_match", matches: [], truncated: false });
+  const noMatch = await find.execute(
+    { lookup: "Firecrawl", secretId: usernameId },
+    context("chat"),
+  );
+  expect(noMatch.structuredContent).toEqual({ status: "no_match", matches: [], truncated: false });
+  expect(noMatch.text).toContain("can’t use this Bitwarden record with that service yet");
+  expect(noMatch.text).not.toContain(usernameId);
   expect(JSON.stringify(results)).not.toContain(secretId);
   expect(JSON.stringify(results)).not.toContain("private preset text");
   expect(JSON.stringify(results)).not.toContain(fakeServiceToken);

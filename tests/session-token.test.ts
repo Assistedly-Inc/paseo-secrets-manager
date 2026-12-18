@@ -55,3 +55,22 @@ test("disconnect invalidates unfinished token submissions without disabling sign
   ).resolves.toBe(true);
   submissions.close();
 });
+
+test("signing out rotates the session while the same Paseo client stays connected", async () => {
+  const tokens = new SessionToken();
+  const client = new AbortController();
+  const sessions = new ClientSessions(() => tokens.clear());
+  sessions.watch(client.signal);
+  const previous = sessions.signal!;
+  await tokens.save(fixtureToken, previous);
+  sessions.reset();
+  expect(client.signal.aborted).toBe(false);
+  expect(previous.aborted).toBe(true);
+  const next = sessions.signal!;
+  await expect(tokens.read(next)).resolves.toBeNull();
+  await expect(tokens.save(fixtureToken, previous)).rejects.toThrow("session ended");
+  await tokens.save(fixtureToken, next);
+  await expect(tokens.read(next)).resolves.toBe(fixtureToken);
+  client.abort();
+  expect(next.aborted).toBe(true);
+});

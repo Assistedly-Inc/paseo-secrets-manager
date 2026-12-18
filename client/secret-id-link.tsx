@@ -1,5 +1,6 @@
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-function-as-prop */
-import { Pressable, Text } from "react-native";
+import { VaultPressable as Pressable } from "./vault-controls.js";
+import { Text } from "react-native";
 
 export function SecretIdLink({
   name,
@@ -19,7 +20,7 @@ export function SecretIdLink({
   const label = name.trim() ? name : "Unnamed secret";
   return (
     <Pressable
-      accessibilityRole="link"
+      accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint="Adds this Bitwarden record ID to the current chat draft"
       accessibilityState={{ disabled }}

@@ -1,9 +1,9 @@
 // Native controls and the bounded secret rows use inline styles and handlers.
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
+import { VaultPressable as Pressable, VaultTextInput as TextInput } from "./vault-controls.js";
 import { useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { TextInput } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useState } from "react";
-import { Button, Pressable, Text, View } from "react-native";
+import { Button, Text, View } from "react-native";
 import type { z } from "zod";
 import { listSecrets } from "../shared/contracts.js";
 import { MachineTokenDialog } from "./token-form.js";

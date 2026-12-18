@@ -55,6 +55,11 @@ export const connectionStatus = defineRpc({
   input: z.object({}).strict(),
   output: z.object({ connected: z.boolean() }).strict(),
 });
+export const disconnectBitwarden = defineRpc({
+  name: "bitwarden.connection.disconnect",
+  input: z.object({ confirmed: z.literal(true) }).strict(),
+  output: z.object({ connected: z.literal(false) }).strict(),
+});
 export const listSecrets = defineRpc({
   name: "bitwarden.secrets.list",
   input: z.object({}).strict(),
@@ -76,6 +81,7 @@ export const listApprovals = defineRpc({
       })
       .nullable()
       .optional(),
+    recentSecretIds: z.array(secretId).max(256).optional(),
     approvals: z.array(
       selection.extend({
         expiresAt: z.number(),

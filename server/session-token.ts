@@ -36,6 +36,14 @@ export class ClientSessions {
     return this.clients.size > 0;
   }
 
+  /** End the current credential session without closing connected Paseo clients. */
+  reset() {
+    const previous = this.session;
+    this.session = this.active ? new AbortController() : undefined;
+    previous?.abort();
+    this.onEnd();
+  }
+
   watch(signal: AbortSignal) {
     if (signal.aborted || this.clients.has(signal)) return;
     this.session ??= new AbortController();
@@ -44,10 +52,7 @@ export class ClientSessions {
       "abort",
       () => {
         if (this.clients.delete(signal) && !this.active) {
-          const session = this.session;
-          this.session = undefined;
-          session?.abort();
-          this.onEnd();
+          this.reset();
         }
       },
       { once: true },

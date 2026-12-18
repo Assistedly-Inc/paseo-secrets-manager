@@ -15,12 +15,12 @@ test("search finds accessible credentials by name or ID without action configura
   expect(matchingSecrets([github, firecrawl], "5344EB")).toEqual([firecrawl]);
 });
 
-test("an @ suggestion replaces only the trailing query and inserts only the ID", () => {
+test("an @ suggestion replaces only the trailing query and inserts a labeled ID, not the record name", () => {
   const draft = "Use @file for context. Then use @Firecrawl";
   expect(trailingMention("@")).toEqual({ query: "", start: 0 });
   expect(trailingMention(draft)?.query).toBe("Firecrawl");
   expect(replaceMention(draft, draft, firecrawl.secretId)).toBe(
-    `Use @file for context. Then use ${firecrawl.secretId} `,
+    `Use @file for context. Then use Bitwarden secret ID: ${firecrawl.secretId} `,
   );
   expect(replaceMention(`${draft} updated`, draft, firecrawl.secretId)).toBeNull();
   expect(replaceMention(draft, draft, firecrawl.name)).toBeNull();
@@ -75,12 +75,22 @@ test("secret buttons show names by default, including credentials without an act
   ).toEqual([github]);
 });
 
-test("an unconfigured secret can be found by ID and its ID appended without replacing text", () => {
+test("secret rows narrow as a search is typed and return when it is cleared", () => {
+  const names = (query: string) =>
+    secretButtonRows(catalog, [], undefined, query).map(({ secret }) => secret.name);
+  expect(names("t")).toEqual([cloudflare.name, github.name]);
+  expect(names("tok")).toEqual([cloudflare.name]);
+  expect(names("token")).toEqual([cloudflare.name]);
+  expect(names("tokenx")).toEqual([]);
+  expect(names("")).toEqual([cloudflare.name, firecrawl.name, github.name]);
+});
+
+test("an unconfigured secret can be found by ID and its labeled ID appended without replacing text", () => {
   const [row] = secretButtonRows({ ...catalog, entries: [] }, [], undefined, "BEA4DC7D");
   expect(row.secret).toEqual(cloudflare);
   expect(row.configured).toBe(false);
   expect(appendSecretId("Use this record:", row.secret.secretId)).toBe(
-    `Use this record: ${cloudflare.secretId}`,
+    `Use this record: Bitwarden secret ID: ${cloudflare.secretId}`,
   );
 });
 
@@ -102,4 +112,23 @@ test("row off control targets every unused action with its original credential I
   expect(row.active).toEqual([search, check]);
   expect(row.requested).toBe(true);
   expect(row.available).toEqual([]);
+});
+
+test("most recently used secrets come first; search preserves that order", () => {
+  const recent = [github.secretId, firecrawl.secretId];
+  const ids = (query: string) =>
+    secretButtonRows(catalog, [], undefined, query, recent).map(({ secret }) => secret.secretId);
+  expect(ids("")).toEqual([github.secretId, firecrawl.secretId, cloudflare.secretId]);
+  expect(ids("a")).toEqual([github.secretId, firecrawl.secretId, cloudflare.secretId]);
+  expect(ids("firecrawl")).toEqual([firecrawl.secretId]);
+  expect(catalog.secrets).toEqual([cloudflare, firecrawl, github]);
+});
+
+test("an empty draft still identifies the UUID as a Bitwarden secret ID", () => {
+  expect(appendSecretId("", cloudflare.secretId)).toBe(
+    `Bitwarden secret ID: ${cloudflare.secretId}`,
+  );
+  expect(replaceMention("@Cloudflare", "@Cloudflare", cloudflare.secretId)).toBe(
+    `Bitwarden secret ID: ${cloudflare.secretId} `,
+  );
 });

@@ -1,5 +1,6 @@
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
-import { Pressable, Text, View } from "react-native";
+import { VaultPressable as Pressable } from "./vault-controls.js";
+import { Text, View } from "react-native";
 import { ActionRow } from "./action-row.js";
 import { SecretIdLink } from "./secret-id-link.js";
 import { secretStatus, type SecretRows } from "./secret-refs.js";
@@ -64,30 +65,29 @@ export function SecretRow({
             compact
           />
         </View>
-        {configured && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Actions for ${label}`}
-            accessibilityHint={status ?? undefined}
-            accessibilityState={{ expanded }}
-            onPress={onToggle}
-            hitSlop={2}
-            style={{
-              minWidth: 40,
-              minHeight: 28,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Text accessible={false} style={{ color: theme.colors.foregroundMuted }}>
-              {expanded ? "▾" : "▸"}
-            </Text>
-          </Pressable>
-        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`How Paseo can use ${label}`}
+          accessibilityHint={status ?? "Not set up for use in chat"}
+          accessibilityState={{ expanded }}
+          onPress={onToggle}
+          hitSlop={2}
+          style={{
+            minWidth: 40,
+            minHeight: 28,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Text accessible={false} style={{ color: theme.colors.foregroundMuted }}>
+            {expanded ? "▾" : "▸"}
+          </Text>
+        </Pressable>
         {isOn && <OffButton label={label} theme={theme} disabled={busy} onPress={onRevoke} />}
       </View>
-      {configured && expanded && (
+      {expanded && (
         <SecretDetails
+          configured={configured}
           requested={requested}
           isOn={isOn}
           available={available}
@@ -142,6 +142,7 @@ export function OffButton({
 }
 
 function SecretDetails({
+  configured,
   requested,
   isOn,
   available,
@@ -151,6 +152,7 @@ function SecretDetails({
   onAddId,
   credentialNames,
 }: {
+  configured: boolean;
   requested: boolean;
   isOn: boolean;
   available: Entry[];
@@ -165,6 +167,14 @@ function SecretDetails({
   const foreground = { color: theme.colors.foreground };
   const muted = { color: theme.colors.foregroundMuted };
   const green = theme.colors.statusSuccess;
+  if (!configured) {
+    return (
+      <Text style={{ ...muted, paddingVertical: 8 }}>
+        This record is in Bitwarden, but isn’t set up for use in chat. Ask your Paseo host admin to
+        set up what this key can do.
+      </Text>
+    );
+  }
   return (
     <View style={{ gap: 10, paddingVertical: 8 }}>
       {requested && <Text style={muted}>Review the pending request above.</Text>}

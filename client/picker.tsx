@@ -1,5 +1,6 @@
 // Native controls and the bounded picker rows use inline styles and handlers.
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
+import { VaultPressable as Pressable } from "./vault-controls.js";
 import {
   useRpc,
   useSettings,
@@ -8,13 +9,14 @@ import {
   type PluginButtonContentProps,
 } from "@getpaseo/plugin/client";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { Button, Image, Pressable, Text, View } from "react-native";
+import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { Button, Image, Text, View } from "react-native";
 import type { z } from "zod";
 import {
   approve,
   catalog,
   denyRequest,
+  disconnectBitwarden,
   launchAuthentication,
   listApprovals,
   pendingRequests,
@@ -25,16 +27,20 @@ import {
 import type { ActionInputs } from "../shared/action-inputs.js";
 import { chatPreferences } from "../shared/preferences.js";
 import { serviceNames, type LoginProvider } from "../shared/services.js";
-import { actionTitle } from "./action-copy.js";
+import { actionTitle, approvalCopy, successfulApprovalLabel } from "./action-copy.js";
 import { appendServiceName } from "./service-draft.js";
 import { ActionRow, type TextColor } from "./action-row.js";
 import { AppSignIn } from "./app-sign-in.js";
+import { setConnectionStatus } from "./connection-status.js";
+import { DisconnectBitwarden } from "./disconnect-bitwarden.js";
 import { OffButton, SecretRow } from "./secret-row.js";
+import { SearchRow } from "./search-row.js";
 import { ServiceOffer } from "./service-offer.js";
 import { appendSecretId, secretButtonRows } from "./secret-refs.js";
-import type { SignInSuite } from "./sign-in-apps.js";
+import { signInSuiteLabels, type SignInSuite } from "./sign-in-apps.js";
 import { suiteIcons } from "./sign-in-icons.js";
-import { MachineTokenDialog } from "./token-form.js";
+import { InlineMachineToken } from "./token-form.js";
+import { vaultTheme } from "./vault-theme.js";
 
 type Catalog = z.output<typeof catalog.output>;
 type Approved = z.output<typeof listApprovals.output>["approvals"];
@@ -66,12 +72,13 @@ export function BitwardenPicker(props: PickerProps) {
 
 function Picker({
   agentId,
-  theme,
+  theme: hostTheme,
   layout,
   host,
   findComposer,
   close,
 }: PickerProps & { agentId: string }) {
+  const theme = useMemo(() => vaultTheme(hostTheme), [hostTheme]);
   const authenticate = useRpc(launchAuthentication);
   const preferences = useSettings(chatPreferences);
   const [serviceToPaste, setServiceToPaste] = useState<string | null>(null);
@@ -81,17 +88,28 @@ function Picker({
   const grant = useRpc(approve);
   const remove = useRpc(revoke);
   const dismiss = useRpc(denyRequest);
+  const disconnect = useRpc(disconnectBitwarden);
   const [result, setResult] = useState<Catalog | null>(null);
   const [approvals, setApprovals] = useState<Approved>([]);
+  const [recentSecretIds, setRecentSecretIds] = useState<readonly string[]>([]);
   const [pending, setPending] = useState<z.output<typeof listApprovals.output>["request"]>(null);
   const updateApprovals = useCallback((current: z.output<typeof listApprovals.output>) => {
     setApprovals(current.approvals);
+    setRecentSecretIds(current.recentSecretIds ?? []);
     setPending(current.request);
   }, []);
   const [query, setQuery] = useState("");
+  const [servicesExpanded, setServicesExpanded] = useState(true);
   const [suite, setSuite] = useState<SignInSuite | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const showAppSignIn = suite !== null;
+  const [appQuery, setAppQuery] = useState("");
+  function selectSuite(next: SignInSuite | null) {
+    setAppQuery("");
+    setSuite(next);
+  }
+  function toggleServices() {
+    setServicesExpanded((expanded) => !expanded);
+    selectSuite(null);
+  }
   const [refreshing, setRefreshing] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -152,17 +170,31 @@ function Picker({
   const approved = approvals.filter(({ expiresAt }) => expiresAt > now);
   const requested = pending && pending.expiresAt > now ? pending : null;
   // A pending request stays visible while searching, without duplicating its row.
-  const target =
-    requested &&
-    result &&
-    result.entries.find(
-      ({ action, revision }) => action === requested.action && revision === requested.revision,
-    );
+  const target = result?.entries.find(
+    ({ action, revision }) => action === requested?.action && revision === requested?.revision,
+  );
   const credentialNames = useMemo(
     () => new Map(result?.secrets.map(({ secretId, name }) => [secretId, name])),
     [result],
   );
-  const secrets = result ? secretButtonRows(result, approved, requested?.action, query) : [];
+  const secrets = result
+    ? secretButtonRows(result, approved, requested?.action, query, recentSecretIds)
+    : [];
+
+  function signOut() {
+    perform(async () => {
+      await disconnect({ confirmed: true });
+      setConnectionStatus(host.id, false);
+      setResult(null);
+      setApprovals([]);
+      setPending(null);
+      setRecentSecretIds([]);
+      setQuery("");
+      selectSuite(null);
+      setServiceToPaste(null);
+      setMessage("Bitwarden disconnected.");
+    }, "Could not disconnect Bitwarden. Try again.");
+  }
 
   function turnOff(selections: readonly Selection[]) {
     perform(async () => {
@@ -271,122 +303,88 @@ function Picker({
     });
   }
 
-  const lastSection = footerSection({
-    message,
-    serviceToPaste,
-    suite,
-    requested,
-    approved,
-    connected,
-  });
-  function withUnplug(section: string, content: ReactNode) {
-    if (!autoPaste || section !== lastSection) return content;
-    const disabled = busy || preferences.saving;
-    return (
-      <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
-        <View style={{ flex: 1, minWidth: 0 }}>{content}</View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Stop automatically adding service names"
-          accessibilityState={{ disabled }}
-          disabled={disabled}
-          onPress={stopAuto}
-          style={({ pressed }) => ({
-            width: 44,
-            height: 44,
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 8,
-            backgroundColor: pressed ? theme.colors.surface2 : "transparent",
-            opacity: disabled ? 0.5 : 1,
-          })}
-        >
-          <Icon name="Unplug" size={20} color={theme.colors.foregroundMuted} />
-        </Pressable>
-      </View>
-    );
+  function denyPending() {
+    if (!requested) return;
+    perform(async () => {
+      const { denied } = await dismiss({ agentId, requestId: requested.id });
+      setMessage(
+        denied ? "Denied. No request was sent." : "This approval request is no longer pending.",
+      );
+      updateApprovals(await list({ agentId }));
+    });
   }
 
   return (
-    <View style={{ gap: 10, width: layout.compact ? undefined : 360, maxWidth: "100%" }}>
-      {moreOpen && (
-        <View style={{ height: 44, zIndex: 1 }}>
-          <AppSignIn suite="other" theme={theme} busy={busy} onAuthenticate={launch} iconStrip />
-        </View>
-      )}
-      <Text
-        accessibilityRole="header"
-        style={[foreground, { fontWeight: "600", paddingHorizontal: 8, paddingTop: 8 }]}
+    <View
+      style={{
+        gap: 12,
+        maxHeight: 360,
+        flexShrink: 1,
+        minHeight: 0,
+        width: layout.compact ? undefined : 360,
+        maxWidth: "100%",
+        backgroundColor: theme.colors.surface0,
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+        borderRadius: 14,
+        padding: 12,
+      }}
+    >
+      <ScrollView
+        key={suite ?? "vault"}
+        style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }}
+        contentContainerStyle={{ gap: 12 }}
+        keyboardShouldPersistTaps="handled"
       >
-        Keep Passwords Secret
-      </Text>
-      <PickerModes
-        theme={theme}
-        host={host}
-        suite={suite}
-        onChange={setSuite}
-        secretCount={result?.connected ? result.secrets.length : null}
-        query={query}
-        onQueryChange={setQuery}
-        refreshing={refreshing}
-        onConnected={refreshSecrets}
-        moreOpen={moreOpen}
-        onMoreChange={setMoreOpen}
-      />
-      {!showAppSignIn &&
-        withUnplug(
-          "search",
-          <BitwardenSearch
-            theme={theme}
+        {requested && (
+          <RequestedAction
+            requested={requested}
+            target={target}
+            foreground={foreground}
+            muted={muted}
+            green={green}
+            busy={busy}
             refreshing={refreshing}
-            loadError={loadError}
-            onRetry={refreshSecrets}
-            connected={connected}
-          />,
+            onApprove={approveOnce}
+            onDismiss={denyPending}
+            onAddSecretId={addSecretId}
+            credentialNames={credentialNames}
+            theme={theme}
+          />
         )}
-      {withUnplug(
-        "actions",
-        <ActionLists
-          requested={requested}
-          target={target}
-          approved={approved}
-          entries={result?.entries ?? []}
-          secrets={secrets}
-          query={query}
-          connected={connected}
-          showAppSignIn={showAppSignIn}
+        <PickerDirectory
+          suite={suite}
+          onBack={() => selectSuite(null)}
+          appQuery={appQuery}
           theme={theme}
-          foreground={foreground}
-          muted={muted}
-          green={green}
           busy={busy}
-          refreshing={refreshing}
-          onApprove={approveOnce}
-          onAddSecretId={addSecretId}
-          credentialNames={credentialNames}
-          onDismiss={() =>
-            requested &&
-            perform(async () => {
-              const { denied } = await dismiss({ agentId, requestId: requested.id });
-              setMessage(
-                denied
-                  ? "Denied. No request was sent."
-                  : "This approval request is no longer pending.",
-              );
-              updateApprovals(await list({ agentId }));
-            })
-          }
-          onRevoke={turnOff}
-        />,
-      )}
-      {suite &&
-        withUnplug(
-          "apps",
-          <AppSignIn key={suite} suite={suite} theme={theme} busy={busy} onAuthenticate={launch} />,
-        )}
-      {serviceToPaste &&
-        withUnplug(
-          "offer",
+          onAuthenticate={launch}
+        >
+          <ActionLists
+            approved={approved}
+            entries={result?.entries ?? []}
+            secrets={secrets}
+            query={query}
+            connected={connected}
+            theme={theme}
+            busy={busy}
+            refreshing={refreshing}
+            onApprove={approveOnce}
+            onAddSecretId={addSecretId}
+            credentialNames={credentialNames}
+            onRevoke={turnOff}
+          />
+          {!connected && (
+            <ConnectionStatus
+              theme={theme}
+              host={host}
+              refreshing={refreshing}
+              loadError={loadError}
+              onRetry={refreshSecrets}
+            />
+          )}
+        </PickerDirectory>
+        {serviceToPaste && (
           <ServiceOffer
             service={serviceToPaste}
             busy={busy}
@@ -394,242 +392,301 @@ function Picker({
             theme={theme}
             onAdd={(remember) => addService(serviceToPaste, remember)}
             onDismiss={() => setServiceToPaste(null)}
-          />,
+          />
         )}
-      {message
-        ? withUnplug(
-            "message",
-            <Text accessibilityLiveRegion="polite" style={foreground}>
-              {message}
-            </Text>,
-          )
-        : null}
+        {message ? (
+          <Text accessibilityLiveRegion="polite" style={foreground}>
+            {message}
+          </Text>
+        ) : null}
+      </ScrollView>
+      {/* The footer is a sibling, not an overlay: list scrolling cannot bury its controls. */}
+      <View style={{ gap: 8, flexShrink: 0 }}>
+        <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <ServiceTools
+              theme={theme}
+              expanded={servicesExpanded}
+              onToggle={toggleServices}
+              suite={suite}
+              onChange={selectSuite}
+              busy={busy}
+              onAuthenticate={launch}
+            />
+          </View>
+          <ConnectionControl
+            connected={connected}
+            theme={theme}
+            disabled={busy || refreshing}
+            onDisconnect={signOut}
+          />
+        </View>
+        <PickerSearch
+          theme={theme}
+          suite={suite}
+          connected={connected}
+          query={query}
+          appQuery={appQuery}
+          onSecretsSearch={setQuery}
+          onAppSearch={setAppQuery}
+        >
+          {autoPaste && (
+            <StopAutoButton
+              theme={theme}
+              disabled={busy || preferences.saving}
+              onPress={stopAuto}
+            />
+          )}
+        </PickerSearch>
+      </View>
     </View>
   );
 }
 
-function footerSection({
-  message,
-  serviceToPaste,
-  suite,
-  requested,
-  approved,
+function ConnectionControl({
   connected,
-}: {
-  message: string;
-  serviceToPaste: string | null;
-  suite: SignInSuite | null;
-  requested: z.output<typeof listApprovals.output>["request"];
-  approved: Approved;
-  connected: boolean;
-}) {
-  if (message) return "message";
-  if (serviceToPaste) return "offer";
-  if (suite) return "apps";
-  if (requested || approved.length > 0 || connected) return "actions";
-  return "search";
+  ...props
+}: Parameters<typeof DisconnectBitwarden>[0] & { connected: boolean }) {
+  return connected ? <DisconnectBitwarden {...props} /> : null;
 }
 
-function PickerModes({
+function PickerSearch({
   theme,
-  host,
   suite,
-  onChange,
-  secretCount,
+  connected,
   query,
-  onQueryChange,
-  refreshing,
-  onConnected,
-  moreOpen,
-  onMoreChange,
+  appQuery,
+  onSecretsSearch,
+  onAppSearch,
+  children,
+}: {
+  theme: PickerProps["theme"];
+  suite: SignInSuite | null;
+  connected: boolean;
+  query: string;
+  appQuery: string;
+  onSecretsSearch(query: string): void;
+  onAppSearch(query: string): void;
+  children: ReactNode;
+}) {
+  if (suite) {
+    return (
+      <SearchRow
+        key={suite}
+        theme={theme}
+        query={appQuery}
+        onSearch={onAppSearch}
+        placeholder={`Search ${signInSuiteLabels[suite]} apps`}
+        maxLength={80}
+      />
+    );
+  }
+  if (!connected) return null;
+  return (
+    <SearchRow
+      key="vault"
+      theme={theme}
+      query={query}
+      onSearch={onSecretsSearch}
+      placeholder="Search secrets by name or ID"
+      label="Search Bitwarden secrets by name or ID"
+    >
+      {children}
+    </SearchRow>
+  );
+}
+
+function PickerDirectory({
+  suite,
+  appQuery,
+  onBack,
+  theme,
+  busy,
+  onAuthenticate,
+  children,
+}: {
+  suite: SignInSuite | null;
+  appQuery: string;
+  onBack(): void;
+  theme: PickerProps["theme"];
+  busy: boolean;
+  onAuthenticate(provider: LoginProvider): void;
+  children: ReactNode;
+}) {
+  if (!suite) return children;
+  return (
+    <AppSignIn
+      key={suite}
+      suite={suite}
+      query={appQuery}
+      theme={theme}
+      busy={busy}
+      onAuthenticate={onAuthenticate}
+      onBack={onBack}
+    />
+  );
+}
+
+function StopAutoButton({
+  theme,
+  disabled,
+  onPress,
 }: {
   theme: PluginButtonContentProps["theme"];
-  host: PluginButtonContentProps["host"];
+  disabled: boolean;
+  onPress(): void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Stop automatically adding service names"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: 44,
+        height: 44,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: 8,
+        backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+        opacity: disabled ? 0.5 : 1,
+      })}
+    >
+      <Icon name="Unplug" size={20} color={theme.colors.foregroundMuted} />
+    </Pressable>
+  );
+}
+
+function ServiceTools({
+  theme,
+  expanded,
+  onToggle,
+  suite,
+  onChange,
+  busy,
+  onAuthenticate,
+}: {
+  theme: PluginButtonContentProps["theme"];
+  expanded: boolean;
+  onToggle(): void;
   suite: SignInSuite | null;
   onChange(suite: SignInSuite | null): void;
-  secretCount: number | null;
-  query: string;
-  onQueryChange(text: string): void;
-  refreshing: boolean;
-  onConnected(): Promise<void>;
-  moreOpen: boolean;
-  onMoreChange(open: boolean): void;
+  busy: boolean;
+  onAuthenticate(provider: LoginProvider): void;
 }) {
-  const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
-  const showConnect = !refreshing && secretCount === null;
+  const { colors } = theme;
   const modes = [
     { label: "Google", target: "google" },
     { label: "Microsoft", target: "microsoft" },
+    { label: "More", target: "other" },
   ] as const;
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingLeft: 12 }}>
-      {secretCount !== null && (
-        <TextInput
-          accessibilityLabel="Search Bitwarden secrets by name or ID"
-          placeholder={`Search ${secretCount} Secrets`}
-          placeholderTextColor={theme.colors.foregroundMuted}
-          value={query}
-          onFocus={() => {
-            onMoreChange(false);
-            onChange(null);
-          }}
-          onChangeText={onQueryChange}
-          style={{
-            flex: 1,
-            minWidth: 108,
-            minHeight: 40,
-            paddingHorizontal: 8,
-            color: theme.colors.foreground,
-            borderWidth: 1,
-            borderRadius: 8,
-            borderColor: suite === null ? theme.colors.accent : theme.colors.border,
-            backgroundColor: suite === null ? theme.colors.surface2 : theme.colors.surface1,
-          }}
-        />
-      )}
-      {showConnect && (
+    <View style={{ gap: 6, flexShrink: 0 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 4 }}>
         <Pressable
-          accessibilityLabel="Connect Bitwarden"
           accessibilityRole="button"
-          onPress={() => {
-            onMoreChange(false);
-            setTokenDialogOpen(true);
-          }}
-          style={{
-            paddingHorizontal: 8,
-            minWidth: 40,
-            minHeight: 40,
+          accessibilityLabel="App sign-in"
+          accessibilityState={{ expanded }}
+          onPress={onToggle}
+          style={({ pressed }) => ({
+            flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
+            gap: 6,
+            paddingHorizontal: 8,
+            minWidth: 44,
+            minHeight: 44,
             borderWidth: 1,
             borderRadius: 8,
-            borderColor: theme.colors.accent,
-            backgroundColor: theme.colors.accent,
-          }}
+            borderColor: colors.border,
+            backgroundColor: pressed ? colors.surface2 : colors.surface1,
+          })}
         >
-          <Text style={{ color: theme.colors.accentForeground, fontWeight: "400" }}>
-            Connect Bitwarden
-          </Text>
+          <Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={20} color={colors.foreground} />
+          {!expanded && <Text style={{ color: colors.foreground }}>App sign-in</Text>}
         </Pressable>
-      )}
-      {modes.map(({ label, target }) => {
-        const selected = suite === target;
-        return (
-          <Pressable
-            key={label}
-            accessibilityLabel={`Sign in to ${label} apps`}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            onPress={() => {
-              onMoreChange(false);
-              onChange(target);
-            }}
-            style={{
-              paddingHorizontal: 8,
-              minWidth: 40,
-              minHeight: 40,
-              alignItems: "center",
-              justifyContent: "center",
-              borderWidth: 1,
-              borderRadius: 8,
-              borderColor: selected ? theme.colors.accent : theme.colors.border,
-              backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
-            }}
-          >
-            <Image
-              accessible={false}
-              source={{ uri: suiteIcons[target] }}
-              style={{ width: 23, height: 23 }}
-            />
-          </Pressable>
-        );
-      })}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="More sign-in services"
-        accessibilityState={{ expanded: moreOpen }}
-        onPress={() => onMoreChange(!moreOpen)}
-        style={{
-          width: 40,
-          height: 40,
-          alignItems: "center",
-          justifyContent: "center",
-          borderWidth: 1,
-          borderRadius: 8,
-          borderColor: moreOpen ? theme.colors.accent : theme.colors.border,
-          backgroundColor: moreOpen ? theme.colors.surface2 : theme.colors.surface1,
-        }}
-      >
-        <Icon
-          name={moreOpen ? "ChevronDown" : "ChevronUp"}
-          size={20}
-          color={theme.colors.foreground}
-        />
-      </Pressable>
-      {tokenDialogOpen && (
-        <MachineTokenDialog
-          theme={theme}
-          host={host}
-          onClose={() => setTokenDialogOpen(false)}
-          onConnected={() => {
-            setTokenDialogOpen(false);
-            void onConnected();
-          }}
-        />
-      )}
-    </View>
-  );
-}
-
-function BitwardenSearch({
-  theme,
-  refreshing,
-  loadError,
-  onRetry,
-  connected,
-}: {
-  theme: PluginButtonContentProps["theme"];
-  refreshing: boolean;
-  loadError: boolean;
-  onRetry(): Promise<void>;
-  connected: boolean;
-}) {
-  const muted = { color: theme.colors.foregroundMuted };
-  return (
-    <View style={{ gap: 8 }}>
-      <Text style={muted}>
-        Search for secrets. Only the ID is added to your chat draft, so bots never see the secret
-        value.
-      </Text>
-      {!connected && (
-        <ConnectionStatus
-          foreground={{ color: theme.colors.foreground }}
-          refreshing={refreshing}
-          loadError={loadError}
-          onRetry={onRetry}
-        />
-      )}
+        <View style={{ display: expanded ? "flex" : "none", flex: 1, minWidth: 0 }}>
+          <AppSignIn
+            suite="other"
+            theme={theme}
+            busy={busy}
+            onAuthenticate={onAuthenticate}
+            toolbarControls={
+              <>
+                {modes.map(({ label, target }) => {
+                  const selected = suite === target;
+                  return (
+                    <Pressable
+                      key={label}
+                      accessibilityLabel={
+                        target === "other" ? "Browse more apps" : `Browse ${label} apps`
+                      }
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => onChange(selected ? null : target)}
+                      style={{
+                        width: 44,
+                        flexShrink: 0,
+                        minHeight: 44,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        borderWidth: 1,
+                        borderRadius: 8,
+                        borderColor: selected ? theme.colors.accent : theme.colors.border,
+                        backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
+                      }}
+                    >
+                      {target === "other" ? (
+                        <Icon name="AppWindow" size={21} color={colors.foreground} />
+                      ) : (
+                        <Image
+                          accessible={false}
+                          source={{ uri: suiteIcons[target] }}
+                          style={{ width: 23, height: 23 }}
+                        />
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </>
+            }
+          />
+        </View>
+      </View>
     </View>
   );
 }
 
 function ConnectionStatus({
-  foreground,
+  theme,
+  host,
   refreshing,
   loadError,
   onRetry,
 }: {
-  foreground: { color: string };
+  theme: PickerProps["theme"];
+  host: PickerProps["host"];
   refreshing: boolean;
   loadError: boolean;
   onRetry(): void;
 }) {
-  if (refreshing) return <Text style={foreground}>Loading Bitwarden…</Text>;
-  if (!loadError) return null;
+  const foreground = { color: theme.colors.foreground };
+  if (refreshing)
+    return (
+      <Text accessibilityLiveRegion="polite" style={foreground}>
+        Loading Your Bitwarden Secrets
+      </Text>
+    );
   return (
     <View style={{ gap: 8 }}>
-      <Text style={foreground}>Could not read your Bitwarden connection.</Text>
-      <Button title="Retry connection" onPress={onRetry} />
+      {loadError && (
+        <>
+          <Text style={foreground}>Could not read your Bitwarden connection.</Text>
+          <Button title="Retry connection" onPress={onRetry} />
+        </>
+      )}
+      <InlineMachineToken theme={theme} host={host} onConnected={onRetry} />
     </View>
   );
 }
@@ -646,7 +703,7 @@ function RequestedAction({
   onDismiss,
   onAddSecretId,
   credentialNames,
-  linkColor,
+  theme,
 }: {
   requested: NonNullable<z.output<typeof listApprovals.output>["request"]>;
   target: Catalog["entries"][number] | null | undefined;
@@ -659,32 +716,51 @@ function RequestedAction({
   onDismiss(): void;
   onAddSecretId(id: string): void;
   credentialNames: ReadonlyMap<string, string>;
-  linkColor: string;
+  theme: PluginButtonContentProps["theme"];
 }) {
+  const copy = target && approvalCopy(target);
   return (
-    <View style={{ gap: 4 }}>
-      <Text accessibilityLiveRegion="polite" style={foreground}>
-        Approval needed by {new Date(requested.expiresAt).toLocaleTimeString()}
+    <View
+      style={{
+        gap: 6,
+        padding: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        backgroundColor: theme.colors.surface1,
+      }}
+    >
+      <Text
+        accessibilityRole="header"
+        accessibilityLiveRegion="polite"
+        style={{ color: theme.colors.accent, fontWeight: "700" }}
+      >
+        {copy?.title ?? "Approval unavailable"}
       </Text>
+      <Text style={muted}>Once, in this chat only. {copy?.note}</Text>
       {target ? (
         <ActionRow
           entry={target}
           requested
           requestedQuery={requested.inputs?.query}
+          expiresAt={requested.expiresAt}
           foreground={foreground}
           muted={muted}
           green={green}
           disabled={busy || refreshing}
           onApprove={() => onApprove(target, requested.id, requested.inputs)}
+          onDeny={onDismiss}
           onAddId={onAddSecretId}
           credentialNames={credentialNames}
-          linkColor={linkColor}
+          linkColor={theme.colors.accent}
           key={requested.id}
         />
       ) : (
-        <Text style={muted}>Requested: {requested.action} · Not available for approval</Text>
+        <>
+          <Text style={muted}>This action is no longer available to approve.</Text>
+          <Button title="Deny" disabled={busy} onPress={onDismiss} />
+        </>
       )}
-      <Button title="Deny" disabled={busy} onPress={onDismiss} />
     </View>
   );
 }
@@ -692,24 +768,25 @@ function RequestedAction({
 function ApprovedList({
   approved,
   entries,
+  credentialNames,
   theme,
   busy,
   onRevoke,
 }: {
   approved: Approved;
   entries: Catalog["entries"];
+  credentialNames: ReadonlyMap<string, string>;
   theme: PluginButtonContentProps["theme"];
   busy: boolean;
   onRevoke(selections: readonly Selection[]): void;
 }) {
   return (
     <View style={{ gap: 6 }}>
-      <Text accessibilityRole="header" style={{ color: theme.colors.foreground }}>
-        Approved
-      </Text>
       {approved.map(({ secretId, action, expiresAt, used, outcome }) => {
         const entry = entries.find((item) => item.action === action && item.secretId === secretId);
-        const title = entry ? `${entry.name || "Unnamed secret"} · ${action}` : action;
+        const name = entry?.name || credentialNames.get(secretId) || "Unnamed secret";
+        const success = successfulApprovalLabel(name, used === true, outcome);
+        const title = success ?? `${name} · ${action}`;
         return (
           <View
             key={`${secretId}:${action}`}
@@ -718,17 +795,21 @@ function ApprovedList({
             <View style={{ flex: 1 }}>
               <Text
                 selectable
-                style={{ color: used ? theme.colors.foreground : theme.colors.statusSuccess }}
+                style={{
+                  color: used && !success ? theme.colors.foreground : theme.colors.statusSuccess,
+                }}
               >
                 {title}
               </Text>
-              <Text style={{ color: theme.colors.foregroundMuted }}>
-                {approvalStatus({ used, outcome, expiresAt })}
-              </Text>
+              {!success && (
+                <Text style={{ color: theme.colors.foregroundMuted }}>
+                  {approvalStatus({ used, outcome, expiresAt })}
+                </Text>
+              )}
             </View>
             {used ? (
               <Button
-                title={outcome === "in-flight" ? "Cancel" : "Clear"}
+                title={outcome === "in-flight" ? "Cancel" : "Dismiss result"}
                 disabled={busy}
                 onPress={() => onRevoke([{ secretId, action }])}
               />
@@ -748,81 +829,47 @@ function ApprovedList({
 }
 
 function ActionLists({
-  showAppSignIn,
-  requested,
-  target,
   approved,
   entries,
   secrets,
   query,
   connected,
   theme,
-  foreground,
-  muted,
-  green,
   busy,
   refreshing,
   onApprove,
   onAddSecretId,
   credentialNames,
-  onDismiss,
   onRevoke,
 }: {
-  requested: z.output<typeof listApprovals.output>["request"];
-  target: Catalog["entries"][number] | null | undefined;
   approved: Approved;
   entries: Catalog["entries"];
 
   secrets: SecretRows;
   query: string;
   connected: boolean;
-  showAppSignIn: boolean;
   theme: PluginButtonContentProps["theme"];
-  foreground: TextColor;
-  muted: TextColor;
-  green: string;
   busy: boolean;
   refreshing: boolean;
   onApprove(entry: Catalog["entries"][number], requestId?: string, inputs?: ActionInputs): void;
   onAddSecretId(id: string): void;
   credentialNames: ReadonlyMap<string, string>;
-  onDismiss(): void;
   onRevoke(selections: readonly Selection[]): void;
 }) {
-  const showSecrets = connected && !showAppSignIn;
-  if (!requested && approved.length === 0 && !showSecrets) return null;
+  if (approved.length === 0 && !connected) return null;
   return (
-    <ScrollView
-      style={{ maxHeight: 320 }}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ gap: 12 }}
-    >
-      {requested && (
-        <RequestedAction
-          requested={requested}
-          target={target}
-          foreground={foreground}
-          muted={muted}
-          green={green}
-          busy={busy}
-          refreshing={refreshing}
-          onApprove={onApprove}
-          onDismiss={onDismiss}
-          onAddSecretId={onAddSecretId}
-          credentialNames={credentialNames}
-          linkColor={theme.colors.accent}
-        />
-      )}
+    <View style={{ gap: 12 }}>
       {approved.length > 0 && (
         <ApprovedList
           approved={approved}
           entries={entries}
+          credentialNames={credentialNames}
           theme={theme}
           busy={busy}
           onRevoke={onRevoke}
         />
       )}
-      {showSecrets && (
+      {connected && (
         <SecretButtons
           key={query}
           secrets={secrets}
@@ -835,7 +882,7 @@ function ActionLists({
           onRevoke={onRevoke}
         />
       )}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -862,9 +909,13 @@ function SecretButtons({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const muted = { color: theme.colors.foregroundMuted };
   return (
-    <View style={{ gap: 1 }}>
+    <View style={{ gap: 4 }}>
       {!secrets.length && (
-        <Text style={muted}>{searching ? "No matching secrets." : "No accessible secrets."}</Text>
+        <Text accessibilityLiveRegion="polite" style={muted}>
+          {searching
+            ? "No matching secrets. Try a different name or ID."
+            : "No accessible secrets in this Bitwarden connection."}
+        </Text>
       )}
       {secrets.slice(0, limit).map((row) => (
         <SecretRow

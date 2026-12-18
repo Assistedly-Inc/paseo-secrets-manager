@@ -2,7 +2,7 @@ import { defineAgentTool } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { actionName, secretId, selection } from "../shared/contracts.js";
 import { ApprovalRequired, CredentialMismatch, type Approvals } from "./approvals.js";
-import { discoveryInput } from "./action-discovery.js";
+import { discoveryInput, type DiscoveryInput } from "./action-discovery.js";
 import { actionInputs } from "../shared/action-inputs.js";
 import { ActionInputError } from "./http-action.js";
 import { unavailable, UnknownAction } from "./bitwarden.js";
@@ -26,6 +26,16 @@ async function answer(
       isError: true,
     };
   }
+}
+
+function discoveryText(input: DiscoveryInput, result: Record<string, unknown>) {
+  if (
+    result.status === "no_match" &&
+    (input.secretId || secretId.safeParse(input.lookup).success)
+  ) {
+    return "Paseo can’t use this Bitwarden record with that service yet. Ask the person who manages this Paseo host to connect this record to the service. Don’t retry with a different record or ask for the key in chat.";
+  }
+  return JSON.stringify(result);
 }
 
 // Paseo supplies an authenticated agent identity to native tools. Never take it as input.
@@ -73,7 +83,11 @@ export function bitwardenAgentTools(approvals: Approvals) {
       description:
         "Find eligible Bitwarden-backed actions when the user names a service or secret in plain language. Pass the service, credential name, action name, or alias as lookup, not the full prompt. If the only reference is a Bitwarden ID, pass that ID as lookup. Always keep a user-specified Bitwarden ID as secretId in the subsequent approval request. Discovery does not grant permission or run an action. If multiple actions fit the task, ask the user which one to use. For a new web search choose a matching action that accepts query input, not a preset. If no match exists, explain that no eligible host-configured action matches; do not guess action names or ask for secret values.",
       input: discoveryInput,
-      execute: (input, { signal }) => answer(() => approvals.findActions(input, signal)),
+      execute: (input, { signal }) =>
+        answer(
+          () => approvals.findActions(input, signal),
+          (result) => discoveryText(input, result),
+        ),
     }),
   ];
 }

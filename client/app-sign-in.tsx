@@ -1,8 +1,9 @@
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
+import { VaultPressable as Pressable } from "./vault-controls.js";
 import { openExternalUrl, useRpc, type PluginButtonContentProps } from "@getpaseo/plugin/client";
-import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, useState } from "react";
-import { Button, Image, Pressable, Text, View } from "react-native";
+import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { Button, Image, Text, View } from "react-native";
 import type { z } from "zod";
 import { signInOptions, zapierSignIn } from "../shared/contracts.js";
 import type { LoginProvider } from "../shared/services.js";
@@ -40,27 +41,31 @@ function resultMessage(result: Result) {
 
 export function AppSignIn({
   suite,
+  query = "",
   theme,
   busy,
   onAuthenticate,
-  iconStrip = false,
+  onBack,
+  toolbarControls,
 }: {
   suite: SignInSuite;
+  query?: string;
   theme: PluginButtonContentProps["theme"];
   busy: boolean;
   onAuthenticate(provider: LoginProvider): void;
-  iconStrip?: boolean;
+  onBack?(): void;
+  toolbarControls?: ReactNode;
 }) {
   const load = useRpc(signInOptions);
   const signIn = useRpc(zapierSignIn);
   const [options, setOptions] = useState<Options | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [query, setQuery] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [working, setWorking] = useState(false);
   const [linkError, setLinkError] = useState(false);
   const mounted = useRef(false);
+  const iconStrip = toolbarControls !== undefined;
 
   useEffect(() => {
     mounted.current = true;
@@ -123,7 +128,6 @@ export function AppSignIn({
   }
 
   const icons = iconStrip ? serviceStripIcons : appIcons;
-  const showFeedback = working || result !== null;
   const feedback = (
     <ConnectionFeedback
       result={result}
@@ -136,123 +140,313 @@ export function AppSignIn({
       onOpen={(url) => void openConsent(url)}
     />
   );
-  return (
-    <View style={{ gap: 8 }}>
+  function retry() {
+    setFailed(false);
+    setAttempt((value) => value + 1);
+  }
+
+  const appButtons = apps.map((app) => (
+    <Pressable
+      key={app.name}
+      accessibilityLabel={`Sign in to ${app.name}`}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={() => void start(app)}
+      style={({ pressed }) => ({
+        ...(iconStrip
+          ? { width: 44, flexShrink: 0, justifyContent: "center" }
+          : { flexBasis: "48%" }),
+        minHeight: 44,
+        flexDirection: "row",
+        alignItems: "center",
+        paddingHorizontal: 6,
+        gap: 6,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: 8,
+        backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
+        opacity: disabled ? 0.6 : 1,
+      })}
+    >
+      {icons[app.name] && (
+        <Image
+          accessible={false}
+          source={{ uri: icons[app.name] }}
+          style={{ width: 20, height: 20 }}
+        />
+      )}
+      {!icons[app.name] && !iconStrip && (
+        <Icon name="AppWindow" size={20} color={theme.colors.foregroundMuted} />
+      )}
       {!iconStrip && (
-        <>
-          <TextInput
-            accessibilityLabel={`Search ${label} apps`}
-            placeholder={`Search ${label} apps`}
-            placeholderTextColor={theme.colors.foregroundMuted}
-            value={query}
-            editable={!busy && !working}
-            maxLength={80}
-            onChangeText={(value) => {
-              setQuery(value);
-              setResult(null);
-              setLinkError(false);
-            }}
-            style={[
-              foreground,
-              { padding: 8, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8 },
-            ]}
-          />
-          <Text accessibilityRole="header" style={muted}>
-            {label} app sign-in
-          </Text>
-        </>
-      )}
-      {(!iconStrip || apps.length > 0) && (
-        <ScrollView
-          horizontal={iconStrip}
-          style={iconStrip ? { maxHeight: 44 } : { maxHeight: 230 }}
-          contentContainerStyle={{
-            flexDirection: "row",
-            flexWrap: iconStrip ? "nowrap" : "wrap",
-            gap: 4,
-          }}
-          keyboardShouldPersistTaps="handled"
-        >
-          {apps.map((app) => (
-            <Pressable
-              key={app.name}
-              accessibilityLabel={`Sign in to ${app.name}`}
-              accessibilityRole="button"
-              accessibilityState={{ disabled }}
-              disabled={disabled}
-              onPress={() => void start(app)}
-              style={({ pressed }) => ({
-                ...(iconStrip ? { width: 44, justifyContent: "center" } : { flexBasis: "48%" }),
-                minHeight: 44,
-                flexDirection: "row",
-                alignItems: "center",
-                paddingHorizontal: 6,
-                gap: 6,
-                borderWidth: 1,
-                borderColor: theme.colors.border,
-                borderRadius: 8,
-                backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
-                opacity: disabled ? 0.6 : 1,
-              })}
-            >
-              {icons[app.name] && (
-                <Image
-                  accessible={false}
-                  source={{ uri: icons[app.name] }}
-                  style={{ width: 20, height: 20 }}
-                />
-              )}
-              {!icons[app.name] && !iconStrip && (
-                <Icon name="AppWindow" size={20} color={theme.colors.foregroundMuted} />
-              )}
-              {!iconStrip && (
-                <Text numberOfLines={2} style={[foreground, { flexShrink: 1 }]}>
-                  {app.name}
-                </Text>
-              )}
-            </Pressable>
-          ))}
-        </ScrollView>
-      )}
-      {!options &&
-        (failed ? (
-          <Button
-            title="Retry loading apps"
-            onPress={() => {
-              setFailed(false);
-              setAttempt(attempt + 1);
-            }}
-          />
-        ) : (
-          <Text style={muted}>Loading sign-in options…</Text>
-        ))}
-      {options && !apps.length && (
-        <Text accessibilityLiveRegion="polite" style={muted}>
-          {query.trim()
-            ? `No matching ${label} apps.`
-            : `No ${label} apps are available for sign-in on this host.`}
+        <Text numberOfLines={2} style={[foreground, { flexShrink: 1 }]}>
+          {app.name}
         </Text>
       )}
-      {iconStrip
-        ? showFeedback && (
-            <View
-              style={{
-                position: "absolute",
-                top: 50,
-                left: 0,
-                right: 0,
-                padding: 8,
-                borderWidth: 1,
-                borderRadius: 8,
-                borderColor: theme.colors.border,
-                backgroundColor: theme.colors.surface1,
-              }}
-            >
-              {feedback}
-            </View>
-          )
-        : feedback}
+    </Pressable>
+  ));
+  return (
+    <View style={{ gap: 8 }}>
+      <DirectoryHeader label={label} theme={theme} onBack={onBack} />
+      {iconStrip ? (
+        <ServiceToolbar theme={theme} loading={options === null && !failed}>
+          {toolbarControls}
+          <ServiceStripItems
+            theme={theme}
+            loaded={options !== null}
+            failed={failed}
+            empty={apps.length === 0}
+            onRetry={retry}
+          >
+            {appButtons}
+          </ServiceStripItems>
+        </ServiceToolbar>
+      ) : (
+        <ScrollView
+          style={{ maxHeight: 230 }}
+          contentContainerStyle={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          {appButtons}
+        </ScrollView>
+      )}
+      {!iconStrip && (
+        <AppSignInStatus
+          loaded={options !== null}
+          failed={failed}
+          empty={apps.length === 0}
+          searching={Boolean(query.trim())}
+          label={label}
+          muted={muted}
+          onRetry={retry}
+        />
+      )}
+      {feedback}
     </View>
+  );
+}
+
+function DirectoryHeader({
+  label,
+  theme,
+  onBack,
+}: {
+  label: string;
+  theme: PluginButtonContentProps["theme"];
+  onBack?: () => void;
+}) {
+  if (!onBack) return null;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        flexWrap: "wrap",
+        columnGap: 8,
+      }}
+    >
+      <Text
+        accessibilityRole="header"
+        style={{ color: theme.colors.foreground, fontWeight: "700" }}
+      >
+        {label} apps
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onBack}
+        style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}
+      >
+        <Text style={{ color: theme.colors.accent }}>Back to secrets</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const scrollButtonWidth = 44;
+const toolbarGap = 4;
+
+const skeletonServices = Object.keys(serviceStripIcons);
+
+function ServiceStripItems({
+  theme,
+  loaded,
+  failed,
+  empty,
+  onRetry,
+  children,
+}: {
+  theme: PluginButtonContentProps["theme"];
+  loaded: boolean;
+  failed: boolean;
+  empty: boolean;
+  onRetry(): void;
+  children: ReactNode;
+}) {
+  const { colors } = theme;
+  if (failed) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Could not load more services. Retry loading apps"
+        onPress={onRetry}
+        style={{
+          width: scrollButtonWidth,
+          height: 44,
+          flexShrink: 0,
+          alignItems: "center",
+          justifyContent: "center",
+          borderWidth: 1,
+          borderColor: colors.border,
+          borderRadius: 8,
+          backgroundColor: colors.surface1,
+        }}
+      >
+        <Icon name="RefreshCw" size={18} color={colors.foreground} />
+      </Pressable>
+    );
+  }
+  if (!loaded) {
+    return skeletonServices.map((service, index) => (
+      <View
+        key={service}
+        accessible={index === 0}
+        accessibilityLabel={index === 0 ? "Loading more sign-in services" : undefined}
+        accessibilityLiveRegion={index === 0 ? "polite" : undefined}
+        style={{
+          width: scrollButtonWidth,
+          height: 44,
+          flexShrink: 0,
+          alignItems: "center",
+          justifyContent: "center",
+          borderWidth: 1,
+          borderColor: colors.surface2,
+          borderRadius: 8,
+          backgroundColor: colors.surface1,
+        }}
+      >
+        <View
+          style={{ width: 20, height: 20, borderRadius: 5, backgroundColor: colors.surface2 }}
+        />
+      </View>
+    ));
+  }
+  if (empty) {
+    return (
+      <Text accessibilityLiveRegion="polite" style={{ color: colors.foregroundMuted }}>
+        No other services
+      </Text>
+    );
+  }
+  return children;
+}
+
+function ServiceToolbar({
+  theme,
+  loading,
+  children,
+}: {
+  theme: PluginButtonContentProps["theme"];
+  loading: boolean;
+  children: ReactNode;
+}) {
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [rowWidth, setRowWidth] = useState(0);
+  const [contentWidth, setContentWidth] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const overflows = !loading && rowWidth > 0 && contentWidth - rowWidth > 1;
+  const viewportWidth = Math.max(0, rowWidth - scrollButtonWidth - toolbarGap);
+  const end = Math.max(0, contentWidth - viewportWidth);
+  const atEnd = end - offset <= 1;
+
+  function scrollServices() {
+    // Advance one icon less than a full page so the next group has context.
+    const step = Math.max(1, Math.floor(viewportWidth / (scrollButtonWidth + toolbarGap)) - 1);
+    scroll.current?.scrollTo({
+      x: atEnd ? 0 : Math.min(end, offset + step * (scrollButtonWidth + toolbarGap)),
+      animated: true,
+    });
+  }
+
+  return (
+    <View
+      onLayout={({ nativeEvent }) => setRowWidth(nativeEvent.layout.width)}
+      style={{ flexDirection: "row", alignItems: "center", gap: toolbarGap }}
+    >
+      <ScrollView
+        ref={scroll}
+        horizontal
+        scrollEnabled={!loading}
+        style={{ flex: 1, minWidth: 0, height: 44 }}
+        contentContainerStyle={{ flexDirection: "row", alignItems: "center", gap: toolbarGap }}
+        onContentSizeChange={setContentWidth}
+        onScroll={({ nativeEvent }) => setOffset(nativeEvent.contentOffset.x)}
+        scrollEventThrottle={16}
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {children}
+      </ScrollView>
+      {overflows && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={atEnd ? "Back to first services" : "Scroll right for more services"}
+          onPress={scrollServices}
+          style={({ pressed }) => ({
+            width: scrollButtonWidth,
+            height: 44,
+            flexShrink: 0,
+            alignItems: "center",
+            justifyContent: "center",
+            borderWidth: 1,
+            borderRadius: 8,
+            borderColor: theme.colors.border,
+            backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
+          })}
+        >
+          <Icon
+            name={atEnd ? "ChevronLeft" : "ChevronRight"}
+            size={20}
+            color={theme.colors.foreground}
+          />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function AppSignInStatus({
+  loaded,
+  failed,
+  empty,
+  searching,
+  label,
+  muted,
+  onRetry,
+}: {
+  loaded: boolean;
+  failed: boolean;
+  empty: boolean;
+  searching: boolean;
+  label: string;
+  muted: { color: string };
+  onRetry(): void;
+}) {
+  if (!loaded) {
+    return failed ? (
+      <Button title="Retry loading apps" onPress={onRetry} />
+    ) : (
+      <Text style={muted}>Loading sign-in options…</Text>
+    );
+  }
+  if (!empty) return null;
+  return (
+    <Text accessibilityLiveRegion="polite" style={muted}>
+      {searching
+        ? `No matching ${label} apps.`
+        : `No ${label} apps are available for sign-in on this host.`}
+    </Text>
   );
 }
 

@@ -1,6 +1,7 @@
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-function-as-prop */
+import { VaultPressable as Pressable } from "./vault-controls.js";
 import { useState } from "react";
-import { Button, Pressable, Text, View } from "react-native";
+import { Button, Text, View } from "react-native";
 
 /** Asks before adding a service name to the chat draft. The value never leaves the vault. */
 export function ServiceOffer({

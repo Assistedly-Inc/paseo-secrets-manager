@@ -385,7 +385,7 @@ export class BitwardenActions {
   run(
     selection: Selection,
     approvedTarget: string,
-    claimAttempt: () => boolean,
+    claimAttempt: (ids: readonly string[]) => boolean,
     inputs: ActionInputs | undefined,
     ...signals: AbortSignal[]
   ) {
@@ -413,7 +413,7 @@ export class BitwardenActions {
         );
         if (this.saving || this.revision !== revision) throw new Error(unavailable);
         check(signal);
-        if (!claimAttempt()) throw new Error(unavailable);
+        if (!claimAttempt(credentialIds(action))) throw new Error(unavailable);
         const response = await this.fetchUrl(action.url, { ...init, redirect: "error", signal });
         const result = await summarizeResponse(response, action, searchCredential);
         check(signal);

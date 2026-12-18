@@ -7,6 +7,7 @@ const lifetimeMs = 10 * 60_000;
 // Leave time to execute an approved action before Paseo's five-minute tool timeout.
 const approvalWaitMs = 4 * 60_000;
 const limit = 128;
+const recentSecretLimit = 256;
 
 export class ApprovalRequired extends Error {
   constructor() {
@@ -46,6 +47,9 @@ interface Grant {
 }
 
 export class Approvals {
+  // IDs only; kept in memory for the lifetime of the current vault connection.
+  private readonly recentlyUsed = new Set<string>();
+
   private readonly grants = new Map<string, Grant>();
   private readonly requests = new Map<string, PendingRequest>();
   private readonly listeners = new Set<() => void>();
@@ -209,6 +213,19 @@ export class Approvals {
     return grant;
   }
 
+  private recordSecretUse(ids: readonly string[]) {
+    for (const id of ids.toReversed()) {
+      this.recentlyUsed.delete(id);
+      this.recentlyUsed.add(id);
+    }
+    if (this.recentlyUsed.size > recentSecretLimit) {
+      for (const id of this.recentlyUsed) {
+        this.recentlyUsed.delete(id);
+        if (this.recentlyUsed.size <= recentSecretLimit) break;
+      }
+    }
+  }
+
   list(agentId: string) {
     this.prune();
     const pending = this.requests.get(agentId);
@@ -222,6 +239,7 @@ export class Approvals {
             ...(pending.inputs ? { inputs: { ...pending.inputs } } : {}),
           }
         : null,
+      recentSecretIds: Array.from(this.recentlyUsed).toReversed(),
       approvals: [...this.grants.values()]
         .filter((grant) => grant.agentId === agentId)
         .map(({ selection: { secretId, action }, expiresAt, used, reserved, outcome }) =>
@@ -257,12 +275,13 @@ export class Approvals {
 
   private async runGrant(grant: Grant, signal: AbortSignal) {
     let claimedByThisCall = false;
-    const claimAttempt = () => {
+    const claimAttempt = (ids: readonly string[]) => {
       if (grant.used || grant.controller.signal.aborted || Date.now() >= grant.expiresAt)
         return false;
       claimedByThisCall = true;
       grant.used = true;
       grant.outcome = "in-flight";
+      this.recordSecretUse(ids);
       return true;
     };
     try {
@@ -311,6 +330,7 @@ export class Approvals {
   }
 
   clear() {
+    this.recentlyUsed.clear();
     this.generation++;
     for (const request of this.requests.values()) request.finish({ status: "cancelled" });
     for (const grant of this.grants.values()) this.revoke(grant.agentId, grant.selection);

@@ -1,10 +1,15 @@
 import { secretId as secretIdSchema } from "../shared/contracts.js";
 import { appendServiceName } from "./service-draft.js";
 
-/** Only append a validated Bitwarden record ID; the name and value stay out of the draft. */
-export function appendSecretId(prompt: string, id: string) {
+/** Label the validated reference so chat can distinguish it from other UUIDs. */
+function secretReference(id: string) {
   const parsed = secretIdSchema.safeParse(id);
-  return parsed.success ? appendServiceName(prompt, parsed.data) : null;
+  return parsed.success ? `Bitwarden secret ID: ${parsed.data}` : null;
+}
+
+export function appendSecretId(prompt: string, id: string) {
+  const reference = secretReference(id);
+  return reference ? appendServiceName(prompt, reference) : null;
 }
 
 /** The SDK exposes the draft text, not the caret or native @ menu. Only match a trailing token. */
@@ -16,10 +21,9 @@ export function trailingMention(prompt: string) {
 
 export function replaceMention(prompt: string, expectedPrompt: string, id: string) {
   if (prompt !== expectedPrompt) return null;
-  const parsed = secretIdSchema.safeParse(id);
-  if (!parsed.success) return null;
+  const reference = secretReference(id);
   const mention = trailingMention(prompt);
-  return mention ? `${prompt.slice(0, mention.start)}${parsed.data} ` : null;
+  return mention && reference ? `${prompt.slice(0, mention.start)}${reference} ` : null;
 }
 
 export function matchingSecrets<T extends { secretId: string; name: string }>(
@@ -58,6 +62,7 @@ export function secretButtonRows<
   approvals: readonly { action: string; secretId: string; used?: boolean }[],
   pendingAction: string | undefined,
   query: string,
+  recentSecretIds: readonly string[] = [],
 ) {
   const entriesById = new Map<string, T[]>();
   for (const entry of catalog.entries) {
@@ -68,7 +73,11 @@ export function secretButtonRows<
     }
   }
   const approvalsByAction = new Map(approvals.map((approval) => [approval.action, approval]));
-  return matchingSecrets(catalog.secrets, query).map((secret) => {
+  const rank = new Map(recentSecretIds.map((id, index) => [id, index]));
+  const matches = matchingSecrets(catalog.secrets, query);
+  // The catalog is already alphabetical. Stable sort preserves it for unused secrets.
+  matches.sort((a, b) => (rank.get(a.secretId) ?? rank.size) - (rank.get(b.secretId) ?? rank.size));
+  return matches.map((secret) => {
     const entries = entriesById.get(secret.secretId) ?? [];
     const available: T[] = [];
     const active: T[] = [];

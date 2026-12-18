@@ -6,6 +6,7 @@ import {
   catalog,
   connectionStatus,
   denyRequest,
+  disconnectBitwarden,
   launchAuthentication,
   signInOptions,
   pendingRequests,
@@ -49,6 +50,10 @@ const contribute: PluginServerContribution = (server) => {
     return submissions.complete(ticketId, envelope, (token) =>
       actions.saveToken(token, () => approvals.clear(), signal),
     );
+  });
+  server.handle(disconnectBitwarden, () => {
+    sessions.reset();
+    return { connected: false as const };
   });
   server.handle(connectionStatus, () => actions.connectionStatus());
   server.handle(catalog, () => actions.catalog());
