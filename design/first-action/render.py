@@ -16,14 +16,83 @@ SAMPLE_ID = '00000000-0000-4000-8000-000000000001'
 PROMPT = 'Find Paseo plugin documentation with Firecrawl'
 
 
+def draw_paseo_chat():
+    """Illustrate the desktop host: Sessions rail, agent tab, transcript, composer."""
+    canvas, sidebar, panel = '#18181b', '#131316', '#1f1f22'
+    border, bubble = '#27272a', '#3f3f46'
+    ink, muted = '#fafafa', '#a1a1aa'
+    image = Image.new('RGB', (720, 360), canvas)
+    d = ImageDraw.Draw(image)
+
+    def text(x, y, value, size, color=ink, bold=False):
+        draw_text(d, x, y, value, size, color, bold)
+
+    def rect(x, y, w, h, fill, radius=0, outline=None):
+        d.rounded_rectangle((x, y, x+w, y+h), radius=radius, fill=fill, outline=outline)
+
+    # Desktop window chrome and native workspace navigation.
+    rect(0, 0, 719, 32, sidebar)
+    for i, color in enumerate(('#fc625d', '#fdbc40', '#34c749')):
+        d.ellipse((14+i*15, 13, 22+i*15, 21), fill=color)
+    text(337, 9, 'Paseo', 15, ink, True)
+    text(606, 11, 'SAMPLE CHAT', 13, muted, True)
+    rect(0, 33, 137, 326, sidebar)
+    d.line((137, 33, 137, 359), fill=border)
+    text(16, 50, 'Sessions', 17, ink, True)
+    text(107, 47, '+', 21, muted)
+    d.line((12, 78, 124, 78), fill=border)
+    text(16, 92, 'Docs workspace', 13, muted, True)
+    rect(8, 117, 121, 32, border, 6)
+    d.ellipse((17, 130, 23, 136), fill=muted)
+    text(31, 124, 'Find the docs', 14, ink, True)
+
+    # Chat tab; no plugin header, dialog, or Secret Pass branding.
+    d.line((138, 72, 719, 72), fill=border)
+    rect(151, 40, 140, 32, panel, 5)
+    rect(160, 50, 14, 11, border, 3, muted)
+    d.line([(163, 61), (163, 64), (168, 61)], fill=muted)
+    text(183, 47, 'Find the docs', 15)
+    text(271, 49, '×', 15, muted)
+    text(684, 48, '···', 21, muted, True)
+
+    # Right-aligned user bubble; the full ID is plain text in the sent message.
+    rect(218, 96, 475, 81, bubble, 15)
+    rect(678, 96, 15, 16, bubble, 3)
+    text(235, 111, PROMPT, 20)
+    text(235, 144, SAMPLE_ID, 22, ink, True)
+    text(162, 200, 'I used Firecrawl to find the Paseo plugin docs.', 22)
+    # The reply is on the chat canvas, not in a plugin card.
+    rect(162, 234, 11, 12, canvas, 2, muted)
+    rect(165, 237, 11, 12, canvas, 2, muted)
+
+    # Standard agent composer with model controls and send arrow.
+    rect(153, 270, 550, 72, panel, 12, bubble)
+    text(166, 283, 'Message the agent, tag @files, or use /commands and /skills', 15, muted)
+    text(168, 316, '⊕', 15, muted)
+    text(189, 316, 'GPT-5.4  ▾', 13, ink)
+    text(269, 316, 'medium  ▾', 13, muted)
+    rect(664, 307, 28, 27, border, 6)
+    d.line([(671, 321), (678, 314), (685, 321)], fill=muted, width=2)
+    d.line((678, 314, 678, 327), fill=muted, width=2)
+    rect(0, 0, 719, 359, None, 1, border)
+    return image
+
+
+def draw_text(draw, x, y, value, size, color, bold=False):
+    font = ImageFont.truetype(str(FONT_DIR / FONT_NAMES[bold]) if FONT_DIR.exists()
+                              else FONT_NAMES[bold], size)
+    draw.text((x, y), value, font=font, fill=color, anchor='lt')
+
+
 def draw_frame(step, phase):
+    if step == 4:
+        return draw_paseo_chat()
+
     image = Image.new('RGB', (720, 360), BG)
     d = ImageDraw.Draw(image)
 
     def text(x, y, value, size=22, color=INK, bold=False):
-        font = ImageFont.truetype(str(FONT_DIR / FONT_NAMES[bold]) if FONT_DIR.exists()
-                                  else FONT_NAMES[bold], size)
-        d.text((x, y), value, font=font, fill=color, anchor='lt')
+        draw_text(d, x, y, value, size, color, bold)
 
     def box(x, y, w, h, color, outline=None):
         d.rounded_rectangle((x, y, x+w, y+h), radius=10, fill=color, outline=outline, width=2)
@@ -33,12 +102,11 @@ def draw_frame(step, phase):
         text(x+15, y+12, label, 22, BG, True)
 
     titles = ('Connect Bitwarden', 'Sign in to Firecrawl', 'Copy the record ID',
-              'Send it in Paseo chat', 'See the agent’s answer')
+              'Send it in Paseo chat')
     footers = ('Paste the machine token into setup, not chat.',
                'Save the API key in Bitwarden. Admin setup is separate.',
                'Select the record to add just its ID to the draft.',
-               'The ID is added. You choose when to send.',
-               'Sample reply after approval. No key in chat.')
+               'The ID is added. You choose when to send.')
 
     def chat_message(label):
         text(43, 112, 'PASEO CHAT', 20, GREEN, True)
@@ -91,11 +159,6 @@ def draw_frame(step, phase):
             text(43, 252, 'POST https://api.firecrawl.dev/v2/search', 20, INK, True)
             text(43, 274, 'Query: Paseo plugin documentation', 19, MUTED)
             button(493, 245, 184, 'Approve once')
-    else:
-        chat_message('YOU')
-        box(43, 237, 634, 55, BG, GREEN)
-        text(58, 243, 'PASEO AGENT', 15, MUTED, True)
-        text(58, 261, 'I used Firecrawl to find the Paseo plugin docs.', 24, INK, True)
     return image
 
 
