@@ -25,8 +25,6 @@ Install the official [Bitwarden Secrets Manager CLI](https://bitwarden.com/help/
 
 Choose **Connect Bitwarden** from the chat’s **Secrets & sign-in** picker or the plugin’s **Bitwarden connection** settings. To change an existing connection, choose **Replace token** in those settings.
 
-![The Secrets picker with the Connect Bitwarden button](assets/connect-bitwarden.png)
-
 Paste the machine-account access token (`BWS_ACCESS_TOKEN`) you [created in Bitwarden Secrets Manager](https://bitwarden.com/help/access-tokens/) into **Enter Bitwarden Secrets Access Token** and select **Go**. Paste it into the connection dialog, not into chat. You can reuse the same token after reconnecting until it expires or is revoked. Bitwarden [web SSO](https://bitwarden.com/help/log-in-to-secrets-manager/) does not replace the machine-account token required by the CLI.
 
 ![Approve requests so your bots can work...without sacrificing secrets]([assets/machine-account-token.png](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-review.png))
