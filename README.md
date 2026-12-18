@@ -8,6 +8,7 @@ Paseo Secret Passwords & Secrets Manager keeps your credentials secret, by only 
 
 That means your secrets remain secret.
 
+In the newest release, you can now sign in to more services, such as HubSpot, Salesforce, Microsoft and an array of leading companies. Your bots can do more work for you without revealing your private data.
 
 ![Add2 Bitwarden secrets or authenticate Google, Microsoft, Hubspot and other services without ever revealing secrets or passwords![https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-app-connected.png](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-apps.png)
 It's simple to use, too!
