@@ -2,12 +2,11 @@
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
 import {
   useRpc,
-  useSettings,
   useSubscription,
   type PluginComposer,
   type PluginButtonContentProps,
 } from "@getpaseo/plugin/client";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { Button, Image, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
@@ -23,16 +22,13 @@ import {
 } from "../shared/contracts.js";
 
 import type { ActionInputs } from "../shared/action-inputs.js";
-import { chatPreferences } from "../shared/preferences.js";
 import { serviceNames, type LoginProvider } from "../shared/services.js";
-import { actionTitle } from "./action-copy.js";
-import { appendServiceName } from "./service-draft.js";
 import { ActionRow, type TextColor } from "./action-row.js";
 import { AppSignIn } from "./app-sign-in.js";
 import { OffButton, SecretRow } from "./secret-row.js";
 import { SpreadsheetShortcut } from "./spreadsheet-browser.js";
 import { SpreadsheetReview } from "./spreadsheet-review.js";
-import { ServiceOffer } from "./service-offer.js";
+import { SecretIdLink } from "./secret-id-link.js";
 import { appendSecretId, secretButtonRows } from "./secret-refs.js";
 import type { SignInSuite } from "./sign-in-apps.js";
 import { suiteIcons } from "./sign-in-icons.js";
@@ -75,9 +71,7 @@ function Picker({
   close,
 }: PickerProps & { agentId: string }) {
   const authenticate = useRpc(launchAuthentication);
-  const preferences = useSettings(chatPreferences);
-  const [serviceToPaste, setServiceToPaste] = useState<string | null>(null);
-  const autoPaste = preferences.status === "ready" && preferences.values.autoPasteService;
+  const [approvedId, setApprovedId] = useState<string | null>(null);
   const load = useRpc(catalog);
   const list = useRpc(listApprovals);
   const grant = useRpc(approve);
@@ -124,6 +118,7 @@ function Picker({
     operation: () => Promise<void>,
     failure = "Bitwarden operation failed. Check the connection or refresh the list.",
   ) {
+    setApprovedId(null);
     setBusy(true);
     setMessage("");
     void operation()
@@ -178,13 +173,6 @@ function Picker({
     });
   }
 
-  function pasteService(service: string) {
-    const composer = findComposer(agentId);
-    if (!composer) return false;
-    composer.setPrompt(appendServiceName(composer.prompt, service));
-    return true;
-  }
-
   function addSecretId(id: string) {
     const composer = findComposer(agentId);
     if (!composer) {
@@ -192,7 +180,10 @@ function Picker({
       return;
     }
     const next = appendSecretId(composer.prompt, id);
-    if (next === null) return;
+    if (next === null) {
+      setMessage("No valid Bitwarden record ID is available.");
+      return;
+    }
     try {
       composer.setPrompt(next);
     } catch {
@@ -202,38 +193,12 @@ function Picker({
     close();
   }
 
-  function offerService(service: string) {
-    setServiceToPaste(autoPaste && pasteService(service) ? null : service);
-  }
-
-  function addService(service: string, remember: boolean) {
-    if (!pasteService(service)) {
-      setMessage("Could not find this chat’s draft.");
-      return;
-    }
-    setServiceToPaste(null);
-    if (!remember || preferences.status !== "ready") return;
-    void preferences.save({ autoPasteService: true }, preferences.revision).then((saved) => {
-      if (!saved) setMessage("Name added. Could not save your preference.");
-      return undefined;
-    });
-  }
-
-  function stopAuto() {
-    if (preferences.status !== "ready") return;
-    void preferences.save({ autoPasteService: false }, preferences.revision).then((saved) => {
-      if (!saved) setMessage("Could not turn off automatic insertion.");
-      return undefined;
-    });
-  }
-
   function launch(provider: LoginProvider) {
     perform(async () => {
       const service = serviceNames[provider];
       const { status } = await authenticate({ provider });
       if (status === "already_connected") {
         setMessage(`${service} is connected. This does not grant chat access.`);
-        offerService(service);
       } else if (status === "consent_opened") {
         setMessage(
           `Finish signing in to ${service} in the host browser, then select ${service} again here to check the connection.`,
@@ -266,47 +231,11 @@ function Picker({
           ? "Approved. Running the requested action."
           : "Approved for one use in this chat.",
       );
-      offerService(actionTitle(entry));
+      setApprovedId(secretId);
       await list({ agentId })
         .then(updateApprovals)
         .catch(() => undefined);
     });
-  }
-
-  const lastSection = footerSection({
-    message,
-    serviceToPaste,
-    suite,
-    requested,
-    approved,
-    connected,
-  });
-  function withUnplug(section: string, content: ReactNode) {
-    if (!autoPaste || section !== lastSection) return content;
-    const disabled = busy || preferences.saving;
-    return (
-      <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
-        <View style={{ flex: 1, minWidth: 0 }}>{content}</View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Stop automatically adding service names"
-          accessibilityState={{ disabled }}
-          disabled={disabled}
-          onPress={stopAuto}
-          style={({ pressed }) => ({
-            width: 44,
-            height: 44,
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 8,
-            backgroundColor: pressed ? theme.colors.surface2 : "transparent",
-            opacity: disabled ? 0.5 : 1,
-          })}
-        >
-          <Icon name="Unplug" size={20} color={theme.colors.foregroundMuted} />
-        </Pressable>
-      </View>
-    );
   }
 
   return (
@@ -336,19 +265,16 @@ function Picker({
         onMoreChange={setMoreOpen}
       />
       <SpreadsheetReview agentId={agentId} theme={theme} now={now} />
-      {!showAppSignIn &&
-        withUnplug(
-          "search",
-          <BitwardenSearch
-            theme={theme}
-            refreshing={refreshing}
-            loadError={loadError}
-            onRetry={refreshSecrets}
-            connected={connected}
-          />,
-        )}
-      {withUnplug(
-        "actions",
+      {!showAppSignIn && (
+        <BitwardenSearch
+          theme={theme}
+          refreshing={refreshing}
+          loadError={loadError}
+          onRetry={refreshSecrets}
+          connected={connected}
+        />
+      )}
+      {
         <ActionLists
           requested={requested}
           target={target}
@@ -380,60 +306,29 @@ function Picker({
             })
           }
           onRevoke={turnOff}
-        />,
+        />
+      }
+      {suite && (
+        <View key={suite} style={{ gap: 8 }}>
+          <SpreadsheetShortcut suite={suite} agentId={agentId} theme={theme} />
+          <AppSignIn suite={suite} theme={theme} busy={busy} onAuthenticate={launch} />
+        </View>
       )}
-      {suite &&
-        withUnplug(
-          "apps",
-          <View key={suite} style={{ gap: 8 }}>
-            <SpreadsheetShortcut suite={suite} agentId={agentId} theme={theme} />
-            <AppSignIn suite={suite} theme={theme} busy={busy} onAuthenticate={launch} />
-          </View>,
-        )}
-      {serviceToPaste &&
-        withUnplug(
-          "offer",
-          <ServiceOffer
-            service={serviceToPaste}
-            busy={busy}
-            canRemember={preferences.status === "ready"}
-            theme={theme}
-            onAdd={(remember) => addService(serviceToPaste, remember)}
-            onDismiss={() => setServiceToPaste(null)}
-          />,
-        )}
-      {message
-        ? withUnplug(
-            "message",
-            <Text accessibilityLiveRegion="polite" style={foreground}>
-              {message}
-            </Text>,
-          )
-        : null}
+      {approvedId && (
+        <SecretIdLink
+          id={approvedId}
+          color={theme.colors.accent}
+          disabled={busy}
+          onAddId={addSecretId}
+        />
+      )}
+      {message ? (
+        <Text accessibilityLiveRegion="polite" style={foreground}>
+          {message}
+        </Text>
+      ) : null}
     </View>
   );
-}
-
-function footerSection({
-  message,
-  serviceToPaste,
-  suite,
-  requested,
-  approved,
-  connected,
-}: {
-  message: string;
-  serviceToPaste: string | null;
-  suite: SignInSuite | null;
-  requested: z.output<typeof listApprovals.output>["request"];
-  approved: Approved;
-  connected: boolean;
-}) {
-  if (message) return "message";
-  if (serviceToPaste) return "offer";
-  if (suite) return "apps";
-  if (requested || approved.length > 0 || connected) return "actions";
-  return "search";
 }
 
 function PickerModes({
@@ -701,11 +596,13 @@ function ApprovedList({
   theme,
   busy,
   onRevoke,
+  onAddSecretId,
 }: {
   approved: Approved;
   entries: Catalog["entries"];
   theme: PluginButtonContentProps["theme"];
   busy: boolean;
+  onAddSecretId(id: string): void;
   onRevoke(selections: readonly Selection[]): void;
 }) {
   return (
@@ -728,6 +625,12 @@ function ApprovedList({
               >
                 {title}
               </Text>
+              <SecretIdLink
+                id={secretId}
+                color={theme.colors.accent}
+                disabled={busy}
+                onAddId={onAddSecretId}
+              />
               <Text style={{ color: theme.colors.foregroundMuted }}>
                 {approvalStatus({ used, outcome, expiresAt })}
               </Text>
@@ -826,6 +729,7 @@ function ActionLists({
           theme={theme}
           busy={busy}
           onRevoke={onRevoke}
+          onAddSecretId={onAddSecretId}
         />
       )}
       {showSecrets && (

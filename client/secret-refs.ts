@@ -1,10 +1,11 @@
 import { secretId as secretIdSchema } from "../shared/contracts.js";
-import { appendServiceName } from "./service-draft.js";
 
 /** Only append a validated Bitwarden record ID; the name and value stay out of the draft. */
 export function appendSecretId(prompt: string, id: string) {
   const parsed = secretIdSchema.safeParse(id);
-  return parsed.success ? appendServiceName(prompt, parsed.data) : null;
+  if (!parsed.success) return null;
+  const separator = prompt && !/\s$/.test(prompt) ? " " : "";
+  return prompt + separator + parsed.data;
 }
 
 /** The SDK exposes the draft text, not the caret or native @ menu. Only match a trailing token. */

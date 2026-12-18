@@ -1,5 +1,6 @@
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-function-as-prop */
 import { Pressable, Text } from "react-native";
+import { secretId } from "../shared/contracts.js";
 
 export function SecretIdLink({
   name,
@@ -9,22 +10,25 @@ export function SecretIdLink({
   onAddId,
   compact = false,
 }: {
-  name: string;
+  name?: string;
   id: string;
   color: string;
   disabled: boolean;
   onAddId(id: string): void;
   compact?: boolean;
 }) {
-  const label = name.trim() ? name : "Unnamed secret";
+  const parsed = secretId.safeParse(id);
+  if (!parsed.success) return <Text>Bitwarden record ID unavailable</Text>;
+  const reference = parsed.data;
+  const label = name?.trim() || reference;
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={label}
+      accessibilityLabel={compact ? label : "Add Bitwarden record ID " + reference + " to draft"}
       accessibilityHint="Adds this Bitwarden record ID to the current chat draft"
       accessibilityState={{ disabled }}
       disabled={disabled}
-      onPress={() => onAddId(id)}
+      onPress={() => onAddId(reference)}
       style={{
         alignSelf: compact ? "stretch" : "flex-start",
         maxWidth: "100%",
@@ -42,7 +46,7 @@ export function SecretIdLink({
           opacity: disabled ? 0.5 : 1,
         }}
       >
-        {label}
+        {compact ? label : reference}
       </Text>
     </Pressable>
   );
