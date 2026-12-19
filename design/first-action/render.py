@@ -67,17 +67,19 @@ def draw_paseo_chat():
         'Manager that keep API keys out of agent chat.',
     )
     for i, line in enumerate(reply):
-        text(162, 184 + i*25, line, 22)
+        text(162, 178 + i*25, line, 22)
 
-    # Standard agent composer with model controls and send arrow.
-    rect(153, 270, 550, 72, panel, 12, bubble)
-    text(166, 283, 'Message the agent, tag @files, or use /commands and /skills', 15, muted)
-    text(168, 316, '⊕', 15, muted)
-    text(189, 316, 'GPT-5.4  ▾', 13, ink)
-    text(269, 316, 'medium  ▾', 13, muted)
-    rect(664, 307, 28, 27, border, 6)
-    d.line([(671, 321), (678, 314), (685, 321)], fill=muted, width=2)
-    d.line((678, 314, 678, 327), fill=muted, width=2)
+    # Standard agent composer, inset from the bottom of the desktop frame.
+    composer_top = 256
+    rect(153, composer_top, 550, 72, panel, 12, bubble)
+    text(166, composer_top + 13, 'Message the agent, tag @files, or use /commands and /skills', 15, muted)
+    text(168, composer_top + 46, '⊕', 15, muted)
+    text(189, composer_top + 46, 'GPT-5.4  ▾', 13, ink)
+    text(269, composer_top + 46, 'medium  ▾', 13, muted)
+    rect(664, composer_top + 37, 28, 27, border, 6)
+    d.line([(671, composer_top + 51), (678, composer_top + 44),
+            (685, composer_top + 51)], fill=muted, width=2)
+    d.line((678, composer_top + 44, 678, composer_top + 57), fill=muted, width=2)
     rect(0, 0, 719, 359, None, 1, border)
     return image
 

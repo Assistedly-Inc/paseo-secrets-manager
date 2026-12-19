@@ -1,22 +1,14 @@
 # Paseo Secret Pass
 
-Never let your bots see your secrets!
+Approve a credential-backed action in Paseo without giving the agent the API key. Review the exact request and destination, then approve one use or deny it.
 
-Paseo Secret Pass keeps your credentials secret by printing only Bitwarden Secrets Manager record IDs in chats.
+[Install from the Paseo plugin directory](https://paseo.sh/plugins/assistedly-inc/secrets-manager) · [Try the walkthrough](#your-first-approved-action) · [Check host requirements](#host-setup)
 
-![Add Bitwarden secrets or authenticate Google, Microsoft, Hubspot and other services without ever revealing secrets or passwords!](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-app-connected.png)
+![Secret Pass showing the exact sample Firecrawl query and destination before approval](assets/gallery-firecrawl-review.png)
 
-That means your secrets remain secret.
+![Fictional example showing the sample Bitwarden record ID and the agent’s Firecrawl reply in standard Paseo chat](assets/gallery-firecrawl-result.png)
 
-In the newest release, you can now sign in to more services, such as HubSpot, Salesforce, Microsoft and an array of leading companies. Your bots can do more work for you without revealing your private data.
-
-![Add2 Bitwarden secrets or authenticate Google, Microsoft, Hubspot and other services without ever revealing secrets or passwords![https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-app-connected.png](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-apps.png)
-It's simple to use, too!
-
-<ul>
-  <li>Open **Secrets & sign-in** above the chat box to do either of these:
-  <li>**Search Bitwarden secrets** by name or ID. Secret values stay out of chat. If the agent needs to use a configured action, review its destination and approve one use in this chat.
-  <li>elect the **Google** or **Microsoft** icon to browse that provider’s apps and sign in through browser consent, if your host offers them. You do not need to connect Bitwarden first. App sign-in does not grant an agent access.
+Open **Secrets & sign-in** above the chat composer to search Bitwarden Secrets Manager or sign in to supported apps in your browser. Signing in does not grant the agent access.
 
 ## Your first approved action
 
@@ -36,11 +28,11 @@ Choose **Connect Bitwarden** from the chat’s **Secrets & sign-in** picker or t
 
 Paste the machine-account access token (`BWS_ACCESS_TOKEN`) you [created in Bitwarden Secrets Manager](https://bitwarden.com/help/access-tokens/) into **Enter Bitwarden Secrets Access Token** and select **Go**. Paste it into the connection dialog, not into chat. You can reuse the same token after reconnecting until it expires or is revoked. Bitwarden [web SSO](https://bitwarden.com/help/log-in-to-secrets-manager/) does not replace the machine-account token required by the CLI.
 
-![Approve requests so your bots can work...without sacrificing secrets](<[assets/machine-account-token.png](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-review.png)>)
+![Masked Bitwarden machine-account token setup](assets/gallery-connect.png)
 
 Once connected, type a service name in the **Search Bitwarden secrets** field to filter records and select a row. You can also type the start of a service name after `@` in the chat composer and select a suggestion. This adds only the record ID to your draft; it does not send a message or approve credential use.
 
-![The composer showing a sample Firecrawl record suggestion](assets/find-service.png)
+![Paseo draft showing an inserted sample Bitwarden record ID](assets/gallery-draft.png)
 
 ### Add a reference to your chat draft
 
