@@ -4,51 +4,41 @@ const local = process.env.PREVIEW_URL || "http://127.0.0.1:37942";
 
 async function checkPicker(page) {
   await page.goto(`${local}/?scene=onboarding`);
-  const steps = [
-    "1. Connect Bitwarden",
-    "2. Choose Service",
-    "3. Copy ID--Never a Secret!",
-    "4. Send it Paseo",
-    "5. No secrets...No sweat!",
-  ];
-  const play = page.getByRole("button", { name: "Play demo", exact: true });
-  await play.waitFor();
-  let previousY = -1;
-  for (const text of steps) {
-    const step = page.getByText(text, { exact: true });
-    await step.waitFor();
-    const { y } = await step.boundingBox();
-    assert.ok(y > previousY, `Step out of order: ${text}`);
-    previousY = y;
-  }
-  for (const control of [
-    page.getByRole("textbox", { name: "Search Bitwarden secrets by name or ID" }),
-    page.getByRole("button", { name: "Sign in to Google apps" }),
-    page.getByRole("button", { name: "Sign in to Microsoft apps" }),
-    page.getByRole("button", { name: "More sign-in services" }),
-  ]) {
-    await control.waitFor();
-    assert.ok((await control.boundingBox()).y > previousY);
-  }
-  assert.equal(await page.locator('img[src^="data:image/gif"]').count(), 0);
-  await play.click();
-  assert.equal(await page.getByRole("link", { name: "GitHub sandbox credential" }).count(), 0);
-  await page.waitForFunction(() =>
-    [...document.images].some(
-      (img) => img.src.startsWith("data:image/gif") && img.complete && img.naturalWidth === 720,
-    ),
-  );
-  assert.equal(await page.getByRole("button", { name: /Stop demo|Get Started/ }).count(), 0);
+  const title = page.getByRole("heading", {
+    name: "Passwords & Secrets Vault",
+    exact: true,
+  });
+  assert.equal(await title.evaluate((el) => getComputedStyle(el).fontSize), "22px");
+  const firstStep = page.getByText("Start by clicking Connect Bitwarden button.", { exact: true });
+  const play = page.getByRole("button", { name: "Play walkthrough", exact: true });
+  await firstStep.waitFor();
+  assert.equal(await play.count(), 0);
+  const secondStep = page.getByText("Step 2 of 4: Copy ID--Never a Secret!", { exact: true });
+  await secondStep.waitFor({ timeout: 4000 });
+  assert.equal(await page.getByRole("button", { name: "Get Started", exact: true }).count(), 0);
+  assert.equal(await firstStep.count(), 0);
   if (process.env.GUIDE_SCREENSHOT) await page.screenshot({ path: process.env.GUIDE_SCREENSHOT });
+  await play.waitFor({ timeout: 14000 });
+  const frame = play.locator("../..").locator("img");
+  const { x, y, width, height } = await frame.boundingBox();
+  const control = await play.boundingBox();
+  assert.ok(Math.abs(control.x + control.width / 2 - (x + width / 2)) < 2);
+  assert.ok(Math.abs(control.y + control.height / 2 - (y + height / 2)) < 2);
+  assert.equal(await page.getByRole("button", { name: "Play demo", exact: true }).count(), 0);
+  assert.equal(await page.getByText(/^Step 1 of 4:/).count(), 0);
+  await play.click();
+  await play.waitFor({ state: "hidden" });
+  await firstStep.waitFor();
+  await secondStep.waitFor({ timeout: 4000 });
   const search = page.getByRole("textbox", { name: "Search Bitwarden secrets by name or ID" });
   await search.fill("GitHub");
   await page.getByRole("link", { name: "GitHub sandbox credential" }).waitFor();
-  assert.equal(await page.getByText(steps[0], { exact: true }).count(), 0);
+  assert.equal(await secondStep.count(), 0);
   await search.fill("");
   await page.getByRole("button", { name: "Add Firecrawl record ID to draft" }).click();
   await page
     .locator(".draft")
-    .filter({ hasText: "00000000-0000-4000-8000-000000000001" })
+    .filter({ hasText: "Bitwarden Secrets ID 00000000-0000-4000-8000-000000000001" })
     .waitFor();
   assert.equal(await page.evaluate(() => window.fixtureApprovals.length), 0);
 }
@@ -60,13 +50,13 @@ async function checkRecordInsertion(page) {
   await page.getByRole("link", { name: "Firecrawl API key", exact: true }).click();
   await page
     .getByText(
-      "Find Paseo plugin documentation with Firecrawl 00000000-0000-4000-8000-000000000001",
+      "Find Paseo plugin documentation with Firecrawl Bitwarden Secrets ID 00000000-0000-4000-8000-000000000001",
       { exact: true },
     )
     .waitFor();
   assert.equal(
     await page.locator(".draft").textContent(),
-    "Find Paseo plugin documentation with Firecrawl 00000000-0000-4000-8000-000000000001",
+    "Find Paseo plugin documentation with Firecrawl Bitwarden Secrets ID 00000000-0000-4000-8000-000000000001",
   );
   assert.equal(await page.locator(".messages .message").count(), 0);
   assert.equal(await page.evaluate(() => window.fixtureApprovals.length), 0);
@@ -75,7 +65,9 @@ async function checkRecordInsertion(page) {
 async function checkSetup(page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(`${local}/?scene=setup`);
-  await page.getByRole("button", { name: "Play demo" }).waitFor();
+  await page.getByText("Reduced motion is on, so the walkthrough shows a still frame.").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Play walkthrough" }).count(), 0);
+  await page.getByText("Start by clicking Connect Bitwarden button.", { exact: true }).waitFor();
   await page.waitForFunction(() =>
     [...document.images].some(
       (img) => img.src.startsWith("data:image/png") && img.complete && img.naturalWidth === 720,
@@ -91,15 +83,68 @@ async function checkSetup(page) {
   ]);
   await page.goto(`${local}/?scene=connect`);
   await page.getByRole("button", { name: "Connect Bitwarden", exact: true }).click();
-  const token = page.getByPlaceholder("Paste access token");
+  const machineAccounts = page.getByRole("link", {
+    name: "1. Open Bitwarden Machine Accounts ↗",
+    exact: true,
+  });
+  const token = page.getByLabel("2. Paste your access token", { exact: true });
+  const submit = page.getByRole("button", { name: "Connect Bitwarden", exact: true });
+  // Match a short host panel and verify that every required control is visible before
+  // Playwright gets a chance to scroll it into view during click/fill.
+  await page.addStyleTag({ content: ".panel { max-height: 240px; overflow: hidden; }" });
+  for (const control of [
+    machineAccounts,
+    page.getByText("2. Paste your access token", { exact: true }),
+    token,
+    submit,
+  ]) {
+    await control.waitFor();
+    const ratio = await control.evaluate(
+      (element) =>
+        new Promise((resolve) => {
+          const observer = new IntersectionObserver(([entry]) => {
+            observer.disconnect();
+            resolve(entry.intersectionRatio);
+          });
+          observer.observe(element);
+        }),
+    );
+    assert.ok(
+      ratio >= 0.99,
+      `${(await control.getAttribute("aria-label")) || (await control.textContent())} is clipped`,
+    );
+  }
+  assert.equal(await page.getByRole("button", { name: "More sign-in services" }).count(), 0);
+  assert.equal(
+    await page.getByText("Start by clicking Connect Bitwarden button.", { exact: true }).count(),
+    0,
+  );
+  assert.equal(await submit.isEnabled(), false);
+  await machineAccounts.click();
+  assert.deepEqual(await page.evaluate(() => window.fixtureLinks), [
+    "https://vault.bitwarden.com/#/sm",
+  ]);
   await token.fill("fixture-only-token");
   assert.equal(await token.getAttribute("type"), "password");
+  assert.equal(await submit.isEnabled(), true);
+  await submit.click();
+  await page.getByText("Could not connect. Check the token and the host’s bws setup.").waitFor();
+  assert.equal(await token.inputValue(), "");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "More sign-in services" }).waitFor();
 }
 
 async function checkApproval(page) {
   await page.goto(`${local}/?scene=firecrawl-review`);
   const approve = page.getByRole("button", { name: "Approve once", exact: true });
   await approve.waitFor();
+  const receipt = page.getByText("Firecrawl access approved", { exact: true });
+  await page.getByText("Firecrawl approval needed", { exact: true }).waitFor();
+  assert.equal(await receipt.count(), 0);
+  assert.equal(
+    await page.getByText("POST https://api.firecrawl.dev/v2/search", { exact: true }).count(),
+    0,
+  );
   assert.equal(await approve.isEnabled(), false);
   await page.getByRole("button", { name: "Review search query" }).click();
   await page.getByText("Search query: Paseo plugin documentation").waitFor();
@@ -108,6 +153,16 @@ async function checkApproval(page) {
   assert.equal(calls.length, 1);
   assert.equal(calls[0].action, "firecrawl-search");
   assert.deepEqual(calls[0].inputs, { query: "Paseo plugin documentation" });
+  await receipt.waitFor();
+  assert.equal(await approve.count(), 0);
+  assert.equal(
+    await page.getByText("Search by name or ID to find a secret.", { exact: true }).count(),
+    0,
+  );
+  assert.equal(
+    await page.getByRole("link", { name: "00000000-0000-4000-8000-000000000001" }).count(),
+    0,
+  );
 }
 
 async function main() {

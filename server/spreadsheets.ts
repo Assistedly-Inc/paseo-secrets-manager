@@ -57,6 +57,13 @@ export async function loadSpreadsheetGateway(
     const parsed = config.parse(await response.json());
     // Require TLS for remote proxies: CONNECT credentials must not travel in plaintext.
     const proxy = URL.parse(parsed.env.HTTPS_PROXY ?? parsed.env.https_proxy ?? "");
+    const plaintextRemote =
+      proxy?.protocol === "http:" && !["127.0.0.1", "[::1]", "localhost"].includes(proxy.hostname);
+    if (plaintextRemote) {
+      throw new SpreadsheetError(
+        "OneCLI advertises an insecure or invalid proxy: the remote agent gateway uses plain HTTP. Enable TLS on the OneCLI agent gateway and configure it to advertise an HTTPS proxy. No Drive request was sent.",
+      );
+    }
     if (
       !proxy ||
       !proxy.hostname ||
@@ -65,10 +72,7 @@ export async function loadSpreadsheetGateway(
       proxy.hash ||
       !proxy.username ||
       !proxy.password ||
-      (proxy.protocol !== "https:" &&
-        !(
-          proxy.protocol === "http:" && ["127.0.0.1", "[::1]", "localhost"].includes(proxy.hostname)
-        ))
+      (proxy.protocol !== "https:" && proxy.protocol !== "http:")
     ) {
       throw new SpreadsheetError(
         "OneCLI advertises an insecure or invalid proxy. Ask the host administrator to configure an HTTPS gateway (or a trusted local proxy). No Drive request was sent.",

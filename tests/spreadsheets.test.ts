@@ -47,7 +47,7 @@ test("requests only the configured OneCLI agent and refuses plaintext remote pro
     expect(fetcher).not.toHaveBeenCalled();
     await writeFile(file, JSON.stringify({ ...base, agent: "drive agent" }));
     await expect(loadSpreadsheetGateway(directory, signal, fetcher)).rejects.toThrow(
-      "insecure or invalid proxy",
+      "the remote agent gateway uses plain HTTP",
     );
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(
       new URL("https://onecli.example/v1/container-config?agent=drive+agent"),

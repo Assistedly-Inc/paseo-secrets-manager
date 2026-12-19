@@ -20,11 +20,7 @@ const theme = {
   },
 };
 const scenes = {
-  onboarding: [
-    "00 / Start here",
-    "Share a record ID, not a secret.",
-    "Play the optional four-step walkthrough.",
-  ],
+  onboarding: ["00 / Start here", "Connect Bitwarden", "Play the optional four-step walkthrough."],
   setup: ["00 / Start here", "Connect Firecrawl", "Get an API key and configure the action."],
   "firecrawl-review": [
     "01 / Review a request",
@@ -80,7 +76,7 @@ function Preview() {
     <main>
       <div className="caption">
         <div className="brand">
-          <LockKeyhole size={20} /> PASEO SECRET PASS
+          <LockKeyhole size={20} /> Passwords &amp; Secrets Vault
         </div>
         <div className="copy">
           <div className="eyebrow">{label}</div>

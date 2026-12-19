@@ -18,6 +18,8 @@ test("demo exposes four steps in order", () => {
     "No secrets...No sweat!",
   ]);
   expect(demoStageDetails).toHaveLength(4);
+  expect(demoStageDetails[0]).toBe("Start by clicking Connect Bitwarden button.");
+  expect(guide).toMatch(/\{stage !== 0 && \(\s*<Text[^>]*>\s*\{`Step /);
 });
 
 test("artwork drops the redundant bottom step rail", () => {
@@ -28,10 +30,11 @@ test("artwork drops the redundant bottom step rail", () => {
 
 test("panel shows one step at a time and syncs the copy to each transition", () => {
   expect(guide).toContain("walkthroughStages[stage]");
-  expect(guide).toContain("demoStages[stage]");
+  expect(guide).toContain("`Step ${stage + 1} of ${demoStages.length}: ${demoStages[stage]}`");
   expect(guide).toContain("demoStageDetails[stage]");
   expect(guide).toContain("setStage(stage + 1)");
   expect(guide).not.toContain("demoStages.map");
+  expect(guide).not.toContain("Play the demo to walk through");
 });
 
 test("demo media ships one still per step", () => {
@@ -53,31 +56,40 @@ test("demo playback is slowed with a readable dwell per frame", () => {
 });
 
 test("demo art uses a light, inviting palette", () => {
-  expect(renderer).toContain("BG, CARD, LINE, RAIL = '#F1F7F2', '#FFFFFF', '#BFD4C8', '#E6F0E9'");
+  expect(renderer).toContain("BG, CARD, LINE, RAIL = '#F8FAFC', '#FFFFFF', '#75839A', '#EDF3FC'");
   expect(renderer).toContain(
-    "INK, MUTED, GREEN, ORANGE = '#16302A', '#556F63', '#2E6B4F', '#A1521F'",
+    "INK, MUTED, BLUE, GREEN, ORANGE = '#14213D', '#475569', '#174DB7', '#17643F', '#A1521F'",
   );
   expect(guide).toContain("backgroundColor: colors.surface1");
   expect(gif).toBeGreaterThan(1000);
   expect(poster).toBeGreaterThan(1000);
 });
 
-test("demo plays once on request and never loops", () => {
+test("demo autoplays once, runs one second faster per step, and offers replay", () => {
   expect(renderer).not.toMatch(/\bloop\s*=/);
-  expect(guide).toContain('title="Play demo"');
+  expect(guide).toContain("const stageDurations = [3000, 3000, 3000, 5000]");
+  expect(guide).toContain("if (!receivedPreference && !reduce) setPlaying(true)");
+  expect(guide).not.toContain('title="Play demo"');
+  expect(guide).toMatch(
+    /source=\{\{ uri: walkthroughStages\[stage\] \}\}[\s\S]*?style=\{styles\.playOverlay\}[\s\S]*?<Pressable\s+accessibilityRole="button"\s+accessibilityLabel="Play walkthrough"\s+onPress=\{start\}/,
+  );
+  expect(guide).toContain("...StyleSheet.absoluteFillObject");
   expect(guide).not.toContain("Stop demo");
 });
 
-test("playing demo shows the approved Get Started label", () => {
-  expect(guide).toContain('title="Get Started"');
+test("playing demo does not introduce a competing Get Started button", () => {
+  expect(guide).not.toContain('title="Get Started"');
   expect(guide).not.toContain("Stop demo");
 });
 
-test("reduced motion keeps the still poster instead of the animation", () => {
+test("the artwork and caption stay on the same step when playback is stopped", () => {
+  expect(guide).toContain("source={{ uri: walkthroughStages[stage] }}");
+  expect(guide).not.toContain("walkthroughPoster");
+});
+
+test("reduced motion disables playback and keeps the current step still", () => {
   expect(guide).toContain("AccessibilityInfo.isReduceMotionEnabled()");
   expect(guide).toContain('"reduceMotionChanged"');
-  expect(guide).toContain("!reduceMotion");
-  expect(guide).toContain(
-    "source={{ uri: playing ? walkthroughStages[stage] : walkthroughPoster }}",
-  );
+  expect(guide).toContain("if (reduce) setPlaying(false)");
+  expect(guide).toContain("reduceMotion === false");
 });

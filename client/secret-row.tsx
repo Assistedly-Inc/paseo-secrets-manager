@@ -164,7 +164,6 @@ function SecretDetails({
 }) {
   const foreground = { color: theme.colors.foreground };
   const muted = { color: theme.colors.foregroundMuted };
-  const green = theme.colors.statusSuccess;
   return (
     <View style={{ gap: 10, paddingVertical: 8 }}>
       {requested && <Text style={muted}>Review the pending request above.</Text>}
@@ -179,7 +178,7 @@ function SecretDetails({
           entry={entry}
           foreground={foreground}
           muted={muted}
-          green={green}
+          approvalAccent={theme.colors.accent}
           disabled={busy}
           onApprove={() => onApprove(entry)}
           linkColor={theme.colors.accent}

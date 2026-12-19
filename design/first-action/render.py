@@ -10,9 +10,10 @@ FONT_DIR = Path('/System/Library/Fonts/Supplemental')
 FONT_NAMES = ('Arial.ttf', 'Arial Bold.ttf') if FONT_DIR.exists() else (
     'DejaVuSans.ttf', 'DejaVuSans-Bold.ttf'
 )
-BG, CARD, LINE, RAIL = '#F1F7F2', '#FFFFFF', '#BFD4C8', '#E6F0E9'
-INK, MUTED, GREEN, ORANGE = '#16302A', '#556F63', '#2E6B4F', '#A1521F'
+BG, CARD, LINE, RAIL = '#F8FAFC', '#FFFFFF', '#75839A', '#EDF3FC'
+INK, MUTED, BLUE, GREEN, ORANGE = '#14213D', '#475569', '#174DB7', '#17643F', '#A1521F'
 SAMPLE_ID = '00000000-0000-4000-8000-000000000001'
+SAMPLE_REFERENCE = f'Bitwarden Secrets ID {SAMPLE_ID}'
 PROMPT = 'Find Paseo plugin documentation with Firecrawl'
 STAGE_LABELS = ('Connect', 'Record ID', 'Approve', 'Reply')
 STAGE_OF_STEP = {0: 0, 1: 0, 2: 1, 3: 2, 4: 3}
@@ -36,8 +37,8 @@ def draw_centered(draw, cx, cy, value, size, color, bold=False):
 
 def draw_paseo_chat():
     """Illustrate the desktop host: Sessions rail, agent tab, transcript, composer."""
-    canvas, sidebar, panel = '#F7F7F8', '#ECEFEC', '#FFFFFF'
-    border, bubble = '#D9DBD8', '#E3EAE5'
+    canvas, sidebar, panel = '#F7F7F8', '#EEF1F6', '#FFFFFF'
+    border, bubble = '#D8DEE9', '#EDF3FC'
     ink, muted = '#18181B', '#55555F'
     image = Image.new('RGB', (720, RAIL_TOP), canvas)
     d = ImageDraw.Draw(image)
@@ -77,7 +78,7 @@ def draw_paseo_chat():
     rect(203, 76, 449, 70, bubble, 15)
     rect(638, 76, 14, 15, bubble, 3)
     text(219, 89, PROMPT, 18)
-    text(219, 118, SAMPLE_ID, 21, ink, True)
+    text(219, 118, SAMPLE_REFERENCE, 14, ink, True)
     reply = (
         'Firecrawl search results suggest rising demand for',
         'Paseo plugins, including tools like Paseo Secrets',
@@ -114,7 +115,7 @@ def draw_frame(step, phase):
     def box(x, y, w, h, color, outline=None):
         d.rounded_rectangle((x, y, x+w, y+h), radius=10, fill=color, outline=outline, width=2)
 
-    def button(x, y, w, label, color=GREEN):
+    def button(x, y, w, label, color=BLUE):
         box(x, y, w, 44, color)
         text(x+15, y+11, label, 21, '#FFFFFF', True)
 
@@ -126,14 +127,14 @@ def draw_frame(step, phase):
                'The ID is added. You choose when to send.')
 
     def chat_message(label):
-        text(43, 100, 'PASEO CHAT', 18, GREEN, True)
+        text(43, 100, 'PASEO CHAT', 18, BLUE, True)
         box(43, 126, 634, 82, CARD, LINE)
         text(58, 132, label, 16, MUTED, True)
         text(58, 150, PROMPT, 20)
-        text(58, 176, SAMPLE_ID, 23, GREEN, True)
+        text(58, 176, SAMPLE_REFERENCE, 18, BLUE, True)
 
     d.rounded_rectangle((1, 1, 718, 293), radius=16, outline=LINE, width=2)
-    text(25, 16, 'SECRET PASS  /  SAMPLE DATA', 18, GREEN, True)
+    text(25, 16, 'PASEO  /  SAMPLE DATA', 18, BLUE, True)
     stage = STAGE_OF_STEP.get(step, 0)
     text(596, 16, f'STEP {stage+1} OF 4', 18, MUTED, True)
     text(25, 46, titles[step], 31, INK, True)
@@ -145,7 +146,7 @@ def draw_frame(step, phase):
 
     if step == 0:
         text(43, 106, 'Bitwarden Secrets Manager access token', 23, INK, True)
-        box(43, 146, 634, 48, BG, GREEN)
+        box(43, 146, 634, 48, BG, BLUE)
         if phase == 0:
             text(58, 159, 'Paste access token', 21, MUTED)
             box(535, 154, 124, 34, CARD, LINE)
@@ -154,19 +155,19 @@ def draw_frame(step, phase):
             for i in range(18):
                 d.ellipse((62+i*15, 165, 70+i*15, 173), fill=INK)
             text(550, 160, 'Masked', 19, GREEN)
-        button(43, 204, 91, 'Go', GREEN if phase else MUTED)
+        button(43, 204, 91, 'Go', BLUE if phase else MUTED)
     elif step == 1:
         text(43, 108, 'firecrawl.dev  /  API Keys', 22, ORANGE, True)
         text(43, 150, 'Sign in to get an API key', 26, INK, True)
         button(43, 204, 172, 'Sign in', ORANGE)
     elif step == 2:
         text(43, 104, 'Secrets & sign-in', 20, MUTED)
-        text(43, 140, 'Firecrawl API key', 24, GREEN, True)
-        d.line((43, 170, 251, 170), fill=GREEN, width=2)
+        text(43, 140, 'Firecrawl API key', 24, BLUE, True)
+        d.line((43, 170, 251, 170), fill=BLUE, width=2)
         d.polygon([(258,152), (264,179), (270,173), (278,182), (284,177),
                    (276,168), (286,166)], fill=INK, outline=BG, width=2)
-        box(43, 192, 634, 48, BG, GREEN)
-        text(58, 204, SAMPLE_ID, 24, GREEN, True)
+        box(43, 192, 634, 48, BG, BLUE)
+        text(58, 204, SAMPLE_ID, 24, BLUE, True)
     elif step == 3:
         chat_message('DRAFT' if phase == 0 else 'YOU · SENT')
         if phase == 0:

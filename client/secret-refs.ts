@@ -1,11 +1,16 @@
 import { secretId as secretIdSchema } from "../shared/contracts.js";
 
-/** Only append a validated Bitwarden record ID; the name and value stay out of the draft. */
-export function appendSecretId(prompt: string, id: string) {
+/** Keep the label stable across every draft insertion. Never include the vault name or value. */
+function formatSecretReference(id: string) {
   const parsed = secretIdSchema.safeParse(id);
-  if (!parsed.success) return null;
+  return parsed.success ? `Bitwarden Secrets ID ${parsed.data}` : null;
+}
+
+export function appendSecretId(prompt: string, id: string) {
+  const reference = formatSecretReference(id);
+  if (reference === null) return null;
   const separator = prompt && !/\s$/.test(prompt) ? " " : "";
-  return prompt + separator + parsed.data;
+  return prompt + separator + reference;
 }
 
 /** The SDK exposes the draft text, not the caret or native @ menu. Only match a trailing token. */
@@ -17,10 +22,10 @@ export function trailingMention(prompt: string) {
 
 export function replaceMention(prompt: string, expectedPrompt: string, id: string) {
   if (prompt !== expectedPrompt) return null;
-  const parsed = secretIdSchema.safeParse(id);
-  if (!parsed.success) return null;
+  const reference = formatSecretReference(id);
+  if (reference === null) return null;
   const mention = trailingMention(prompt);
-  return mention ? `${prompt.slice(0, mention.start)}${parsed.data} ` : null;
+  return mention ? `${prompt.slice(0, mention.start)}${reference} ` : null;
 }
 
 export function matchingSecrets<T extends { secretId: string; name: string }>(

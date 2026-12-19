@@ -1,6 +1,6 @@
 {
   "id": "bitwarden",
-  "name": "Paseo Secret Pass",
+  "name": "Passwords & Secrets Vault",
   "description": "Don’t let bots see your secrets: sign in to supported apps in your browser and approve Bitwarden credential use without sharing secret values in chat.",
   "icon": "assets/icon.png",
   "media": [

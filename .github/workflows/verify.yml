@@ -13,6 +13,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Reject tracked node_modules
+        run: |
+          if [ -n "$(git ls-files -- node_modules)" ]; then
+            echo 'node_modules must be created by npm, not tracked in Git.' >&2
+            exit 1
+          fi
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm run lint -- client server shared tests index.client.tsx index.server.ts
