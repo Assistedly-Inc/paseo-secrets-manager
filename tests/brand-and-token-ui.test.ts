@@ -16,6 +16,19 @@ test("Secrets picker uses approved Secret Pass branding", () => {
   expect(readme).toMatch(/^# Paseo Secret Pass$/m);
 });
 
+test("search and service controls remain at the bottom of the picker", () => {
+  const start = picker.indexOf("function Picker({");
+  const end = picker.indexOf("function PickerModes", start);
+  const content = picker.slice(start, end);
+  const actions = content.indexOf("<ActionLists");
+  const message = content.indexOf("{message ? (");
+  const modes = content.indexOf("<PickerModes");
+
+  expect(actions).toBeGreaterThan(-1);
+  expect(message).toBeGreaterThan(actions);
+  expect(modes).toBeGreaterThan(message);
+});
+
 test("Connect Bitwarden expands into a bounded section below the toolbar", () => {
   const start = picker.indexOf("function PickerModes");
   const end = picker.indexOf("function BitwardenSearch", start);

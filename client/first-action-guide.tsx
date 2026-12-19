@@ -74,7 +74,7 @@ export function FirstActionGuide({
       )}
       {step === "connect" && (
         <Text style={muted}>
-          To start, select Connect Bitwarden above. Never paste a token into chat.
+          To start, select Connect Bitwarden below. Never paste a token into chat.
         </Text>
       )}
       {step === "setup" && (
