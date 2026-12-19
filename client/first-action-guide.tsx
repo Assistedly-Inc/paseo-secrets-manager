@@ -78,7 +78,7 @@ export function FirstActionGuide({
       }}
     >
       <Text accessibilityRole="header" style={{ color: colors.foreground, fontWeight: "600" }}>
-        Share a record ID, not a secret.
+        Stop Bots from Seeing Your Secrets!
       </Text>
       {!mediaError && (
         <Image
