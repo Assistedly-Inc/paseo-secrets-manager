@@ -71,7 +71,13 @@ test("picker draft writes stay behind UUID validation and sign-in never inserts 
   expect(mention).toMatch(
     /const next = replaceMention\(composer.prompt, prompt, id\);\s*if \(next === null\) return;\s*composer.setPrompt\(next\)/,
   );
-  expect(picker).not.toMatch(/autoPaste|offerService|addService|pasteService/);
+  expect(picker).not.toMatch(/autoPaste|offerService|addService|pasteService|firstSearchPrompt/);
+  expect(picker).toMatch(
+    /function draftFirstSecretId\(\) \{\s*if \(!firstEntry\) \{[^}]*return;\s*\}\s*addSecretId\(firstEntry.secretId\)/,
+  );
+  const firstActionGuide = readFileSync(new URL("first-action-guide.tsx", client), "utf8");
+  expect(firstActionGuide).toContain("Add Firecrawl record ID to draft");
+  expect(firstActionGuide).not.toContain("Add sample search to draft");
   const actionRow = readFileSync(new URL("action-row.tsx", client), "utf8");
   expect(actionRow).toMatch(/<SecretIdLink\s+name=\{entry.name\}\s+id=\{entry.secretId\}/);
   expect(picker).toMatch(/<SecretIdLink\s+id=\{approvedId\}/);

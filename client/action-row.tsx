@@ -104,7 +104,7 @@ export function ActionRow({
         <ApprovalButton
           color={green}
           title={requested ? "Approve once" : "Turn on for one use"}
-          disabled={disabled}
+          disabled={disabled || Boolean(requested && query && !details)}
           onPress={onApprove}
         />
       ) : (
