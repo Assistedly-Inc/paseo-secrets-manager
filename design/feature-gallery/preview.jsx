@@ -23,7 +23,7 @@ const scenes = {
   onboarding: [
     "00 / Start here",
     "Share a record ID, not a secret.",
-    "Follow five steps or play the optional walkthrough.",
+    "Play the optional four-step walkthrough.",
   ],
   setup: ["00 / Start here", "Connect Firecrawl", "Get an API key and configure the action."],
   "firecrawl-review": [

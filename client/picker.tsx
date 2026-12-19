@@ -25,6 +25,7 @@ import type { ActionInputs } from "../shared/action-inputs.js";
 import { serviceNames, type LoginProvider } from "../shared/services.js";
 import { ActionRow, type TextColor } from "./action-row.js";
 import { firstActionStep } from "./first-action-copy.js";
+import { lightPanelTheme } from "./light-panel.js";
 import { FirstActionGuide } from "./first-action-guide.js";
 import { AppSignIn } from "./app-sign-in.js";
 import { OffButton, SecretRow } from "./secret-row.js";
@@ -60,7 +61,11 @@ type PickerProps = PluginButtonContentProps & {
 
 export function BitwardenPicker(props: PickerProps) {
   return props.context === "agent" ? (
-    <Picker key={`${props.host.id}:${props.agentId}`} {...props} />
+    <Picker
+      key={`${props.host.id}:${props.agentId}`}
+      {...props}
+      theme={lightPanelTheme(props.theme)}
+    />
   ) : null;
 }
 
@@ -251,7 +256,16 @@ function Picker({
   }
 
   return (
-    <View style={{ gap: 10, width: layout.compact ? undefined : 360, maxWidth: "100%" }}>
+    <View
+      style={{
+        gap: 10,
+        width: layout.compact ? undefined : 360,
+        maxWidth: "100%",
+        backgroundColor: theme.colors.surface0,
+        borderRadius: 12,
+        padding: 10,
+      }}
+    >
       <Text
         accessibilityRole="header"
         style={[foreground, { fontWeight: "600", paddingHorizontal: 8, paddingTop: 8 }]}
