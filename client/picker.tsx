@@ -32,7 +32,7 @@ import { SecretIdLink } from "./secret-id-link.js";
 import { appendSecretId, secretButtonRows } from "./secret-refs.js";
 import type { SignInSuite } from "./sign-in-apps.js";
 import { suiteIcons } from "./sign-in-icons.js";
-import { MachineTokenDialog } from "./token-form.js";
+import { InlineMachineTokenForm } from "./token-form.js";
 
 type Catalog = z.output<typeof catalog.output>;
 type Approved = z.output<typeof listApprovals.output>["approvals"];
@@ -249,7 +249,7 @@ function Picker({
         accessibilityRole="header"
         style={[foreground, { fontWeight: "600", paddingHorizontal: 8, paddingTop: 8 }]}
       >
-        Keep Passwords Secret
+        Paseo Secret Pass
       </Text>
       <PickerModes
         theme={theme}
@@ -356,74 +356,56 @@ function PickerModes({
   moreOpen: boolean;
   onMoreChange(open: boolean): void;
 }) {
-  const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
+  const [editingToken, setEditingToken] = useState(false);
   const showConnect = !refreshing && secretCount === null;
   const modes = [
     { label: "Google", target: "google" },
     { label: "Microsoft", target: "microsoft" },
   ] as const;
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingLeft: 12 }}>
-      {secretCount !== null && (
-        <TextInput
-          accessibilityLabel="Search Bitwarden secrets by name or ID"
-          placeholder={`Search ${secretCount} Secrets`}
-          placeholderTextColor={theme.colors.foregroundMuted}
-          value={query}
-          onFocus={() => {
-            onMoreChange(false);
-            onChange(null);
-          }}
-          onChangeText={onQueryChange}
-          style={{
-            flex: 1,
-            minWidth: 108,
-            minHeight: 40,
-            paddingHorizontal: 8,
-            color: theme.colors.foreground,
-            borderWidth: 1,
-            borderRadius: 8,
-            borderColor: suite === null ? theme.colors.accent : theme.colors.border,
-            backgroundColor: suite === null ? theme.colors.surface2 : theme.colors.surface1,
-          }}
-        />
-      )}
-      {showConnect && (
-        <Pressable
-          accessibilityLabel="Connect Bitwarden"
-          accessibilityRole="button"
-          onPress={() => {
-            onMoreChange(false);
-            setTokenDialogOpen(true);
-          }}
-          style={{
-            paddingHorizontal: 8,
-            minWidth: 40,
-            minHeight: 40,
-            alignItems: "center",
-            justifyContent: "center",
-            borderWidth: 1,
-            borderRadius: 8,
-            borderColor: theme.colors.accent,
-            backgroundColor: theme.colors.accent,
-          }}
-        >
-          <Text style={{ color: theme.colors.accentForeground, fontWeight: "400" }}>
-            Connect Bitwarden
-          </Text>
-        </Pressable>
-      )}
-      {modes.map(({ label, target }) => {
-        const selected = suite === target;
-        return (
+    <View style={{ gap: 8, width: "100%", maxWidth: "100%", minWidth: 0 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          gap: 6,
+          paddingLeft: 12,
+          width: "100%",
+          maxWidth: "100%",
+          minWidth: 0,
+        }}
+      >
+        {secretCount !== null && (
+          <TextInput
+            accessibilityLabel="Search Bitwarden secrets by name or ID"
+            placeholder={`Search ${secretCount} Secrets`}
+            placeholderTextColor={theme.colors.foregroundMuted}
+            value={query}
+            onFocus={() => {
+              onMoreChange(false);
+              onChange(null);
+            }}
+            onChangeText={onQueryChange}
+            style={{
+              flex: 1,
+              minWidth: 108,
+              minHeight: 40,
+              paddingHorizontal: 8,
+              color: theme.colors.foreground,
+              borderWidth: 1,
+              borderRadius: 8,
+              borderColor: suite === null ? theme.colors.accent : theme.colors.border,
+              backgroundColor: suite === null ? theme.colors.surface2 : theme.colors.surface1,
+            }}
+          />
+        )}
+        {showConnect && !editingToken && (
           <Pressable
-            key={label}
-            accessibilityLabel={`Sign in to ${label} apps`}
+            accessibilityLabel="Connect Bitwarden"
             accessibilityRole="button"
-            accessibilityState={{ selected }}
             onPress={() => {
               onMoreChange(false);
-              onChange(target);
+              setEditingToken(true);
             }}
             style={{
               paddingHorizontal: 8,
@@ -433,50 +415,86 @@ function PickerModes({
               justifyContent: "center",
               borderWidth: 1,
               borderRadius: 8,
-              borderColor: selected ? theme.colors.accent : theme.colors.border,
-              backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
+              borderColor: theme.colors.accent,
+              backgroundColor: theme.colors.accent,
             }}
           >
-            <Image
-              accessible={false}
-              source={{ uri: suiteIcons[target] }}
-              style={{ width: 23, height: 23 }}
-            />
+            <Text style={{ color: theme.colors.accentForeground, fontWeight: "400" }}>
+              Connect Bitwarden
+            </Text>
           </Pressable>
-        );
-      })}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="More sign-in services"
-        accessibilityState={{ expanded: moreOpen }}
-        onPress={() => onMoreChange(!moreOpen)}
-        style={{
-          width: 40,
-          height: 40,
-          alignItems: "center",
-          justifyContent: "center",
-          borderWidth: 1,
-          borderRadius: 8,
-          borderColor: moreOpen ? theme.colors.accent : theme.colors.border,
-          backgroundColor: moreOpen ? theme.colors.surface2 : theme.colors.surface1,
-        }}
-      >
-        <Icon
-          name={moreOpen ? "ChevronDown" : "ChevronUp"}
-          size={20}
-          color={theme.colors.foreground}
-        />
-      </Pressable>
-      {tokenDialogOpen && (
-        <MachineTokenDialog
-          theme={theme}
-          host={host}
-          onClose={() => setTokenDialogOpen(false)}
-          onConnected={() => {
-            setTokenDialogOpen(false);
-            void onConnected();
+        )}
+        {modes.map(({ label, target }) => {
+          const selected = suite === target;
+          return (
+            <Pressable
+              key={label}
+              accessibilityLabel={`Sign in to ${label} apps`}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              onPress={() => {
+                onMoreChange(false);
+                onChange(target);
+              }}
+              style={{
+                paddingHorizontal: 8,
+                minWidth: 40,
+                minHeight: 40,
+                alignItems: "center",
+                justifyContent: "center",
+                borderWidth: 1,
+                borderRadius: 8,
+                borderColor: selected ? theme.colors.accent : theme.colors.border,
+                backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
+              }}
+            >
+              <Image
+                accessible={false}
+                source={{ uri: suiteIcons[target] }}
+                style={{ width: 23, height: 23 }}
+              />
+            </Pressable>
+          );
+        })}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="More sign-in services"
+          accessibilityState={{ expanded: moreOpen }}
+          onPress={() => onMoreChange(!moreOpen)}
+          style={{
+            width: 40,
+            height: 40,
+            alignItems: "center",
+            justifyContent: "center",
+            borderWidth: 1,
+            borderRadius: 8,
+            borderColor: moreOpen ? theme.colors.accent : theme.colors.border,
+            backgroundColor: moreOpen ? theme.colors.surface2 : theme.colors.surface1,
           }}
-        />
+        >
+          <Icon
+            name={moreOpen ? "ChevronDown" : "ChevronUp"}
+            size={20}
+            color={theme.colors.foreground}
+          />
+        </Pressable>
+      </View>
+      {showConnect && editingToken && (
+        <ScrollView
+          style={{ width: "100%", maxWidth: "100%", maxHeight: 320 }}
+          contentContainerStyle={{ paddingBottom: 8 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <InlineMachineTokenForm
+            theme={theme}
+            host={host}
+            onClose={() => setEditingToken(false)}
+            onConnected={() => {
+              setEditingToken(false);
+              void onConnected();
+            }}
+          />
+        </ScrollView>
       )}
     </View>
   );

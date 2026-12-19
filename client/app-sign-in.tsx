@@ -139,28 +139,23 @@ export function AppSignIn({
   return (
     <View style={{ gap: 8 }}>
       {!iconStrip && (
-        <>
-          <TextInput
-            accessibilityLabel={`Search ${label} apps`}
-            placeholder={`Search ${label} apps`}
-            placeholderTextColor={theme.colors.foregroundMuted}
-            value={query}
-            editable={!busy && !working}
-            maxLength={80}
-            onChangeText={(value) => {
-              setQuery(value);
-              setResult(null);
-              setLinkError(false);
-            }}
-            style={[
-              foreground,
-              { padding: 8, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8 },
-            ]}
-          />
-          <Text accessibilityRole="header" style={muted}>
-            {label} app sign-in
-          </Text>
-        </>
+        <TextInput
+          accessibilityLabel={`Search ${label} apps`}
+          placeholder={`Search ${label} apps`}
+          placeholderTextColor={theme.colors.foregroundMuted}
+          value={query}
+          editable={!busy && !working}
+          maxLength={80}
+          onChangeText={(value) => {
+            setQuery(value);
+            setResult(null);
+            setLinkError(false);
+          }}
+          style={[
+            foreground,
+            { padding: 8, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8 },
+          ]}
+        />
       )}
       {(!iconStrip || apps.length > 0) && (
         <ScrollView
