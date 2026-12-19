@@ -3,6 +3,7 @@ import { openExternalUrl, type PluginButtonContentProps } from "@getpaseo/plugin
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Button, Image, Text, View } from "react-native";
 import {
+  demoStages,
   firecrawlDashboard,
   firecrawlSetupGuide,
   type firstActionStep,
@@ -48,11 +49,55 @@ export function FirstActionGuide({
   const muted = { color: colors.foregroundMuted, fontSize: 13 };
   return (
     <View
-      style={{ gap: 6, borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 8 }}
+      style={{
+        gap: 6,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 10,
+        padding: 8,
+        backgroundColor: colors.surface1,
+      }}
     >
       <Text accessibilityRole="header" style={{ color: colors.foreground, fontWeight: "600" }}>
         Your first approved action
       </Text>
+      <View
+        accessibilityLabel="Demo stages: 1 Connect, 2 Firecrawl, 3 Record ID, 4 Approve, 5 Reply"
+        style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
+      >
+        {demoStages.map((stage, index) => (
+          <View
+            key={stage}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: 999,
+              paddingHorizontal: 6,
+              paddingVertical: 2,
+              backgroundColor: colors.surface2,
+            }}
+          >
+            <View
+              style={{
+                minWidth: 16,
+                height: 16,
+                borderRadius: 8,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: colors.accent,
+              }}
+            >
+              <Text style={{ color: colors.accentForeground, fontSize: 11, fontWeight: "600" }}>
+                {index + 1}
+              </Text>
+            </View>
+            <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{stage}</Text>
+          </View>
+        ))}
+      </View>
       {!mediaError && (
         <Image
           accessible={false}
