@@ -1,37 +1,43 @@
 import { readFileSync, statSync } from "node:fs";
 import { expect, test } from "vitest";
-import { demoStages } from "../client/first-action-copy.js";
+import { demoStageDetails, demoStages } from "../client/first-action-copy.js";
 
 const guide = readFileSync(new URL("../client/first-action-guide.tsx", import.meta.url), "utf8");
 const renderer = readFileSync(new URL("../design/first-action/render.py", import.meta.url), "utf8");
+const media = readFileSync(new URL("../client/walkthrough-media.ts", import.meta.url), "utf8");
 const gif = statSync(new URL("../assets/first-approved-action.gif", import.meta.url)).size;
 const poster = statSync(
   new URL("../assets/first-approved-action-poster.png", import.meta.url),
 ).size;
 
-test("demo exposes five numbered stages in order", () => {
+test("demo exposes four steps in order", () => {
   expect([...demoStages]).toEqual([
     "Connect Bitwarden",
-    "Choose Service",
     "Copy ID--Never a Secret!",
     "Send it Paseo",
     "No secrets...No sweat!",
   ]);
-  expect(guide).toContain("demoStages.map");
-  expect(guide).toContain("{index + 1}");
-  expect(guide).toContain(
-    "Demo stages: 1 Connect Bitwarden, 2 Choose Service, 3 Copy ID, 4 Send it Paseo, 5 No secrets",
-  );
+  expect(demoStageDetails).toHaveLength(4);
 });
 
-test("demo media draws numbered stage icons 1-5 on every frame", () => {
-  expect(renderer).toContain("def draw_stage_rail(draw, current):");
-  expect(renderer).toContain(
-    "STAGE_LABELS = ('Connect', 'Firecrawl', 'Record ID', 'Approve', 'Reply')",
-  );
-  expect(renderer).toContain("str(index + 1)");
-  expect(renderer).toContain("draw_stage_rail(d, step)");
-  expect(renderer).toContain("draw_stage_rail(d, 4)");
+test("artwork drops the redundant bottom step rail", () => {
+  expect(renderer).not.toContain("draw_stage_rail");
+  expect(renderer).toContain("STAGE_OF_STEP = {0: 0, 1: 0, 2: 1, 3: 2, 4: 3}");
+  expect(renderer).toContain("STEP {stage+1} OF 4");
+});
+
+test("panel shows one step at a time and syncs the copy to each transition", () => {
+  expect(guide).toContain("walkthroughStages[stage]");
+  expect(guide).toContain("demoStages[stage]");
+  expect(guide).toContain("demoStageDetails[stage]");
+  expect(guide).toContain("setStage(stage + 1)");
+  expect(guide).not.toContain("demoStages.map");
+});
+
+test("demo media ships one still per step", () => {
+  expect(media).toContain("export const walkthroughStages: string[]");
+  const stageBlock = media.slice(media.indexOf("export const walkthroughStages"));
+  expect(stageBlock.split("data:image/png;base64,").length - 1).toBe(4);
 });
 
 test("demo playback is slowed with a readable dwell per frame", () => {
@@ -41,7 +47,7 @@ test("demo playback is slowed with a readable dwell per frame", () => {
     .map((value) => Number(value.trim()))
     .filter((value) => Number.isFinite(value));
 
-  expect(values.length).toBe(7);
+  expect(values.length).toBe(6);
   expect(Math.min(...values)).toBeGreaterThanOrEqual(2000);
   expect(values.reduce((total, value) => total + value, 0)).toBeGreaterThanOrEqual(20000);
 });
@@ -71,5 +77,7 @@ test("reduced motion keeps the still poster instead of the animation", () => {
   expect(guide).toContain("AccessibilityInfo.isReduceMotionEnabled()");
   expect(guide).toContain('"reduceMotionChanged"');
   expect(guide).toContain("!reduceMotion");
-  expect(guide).toContain("source={{ uri: playing ? walkthroughGif : walkthroughPoster }}");
+  expect(guide).toContain(
+    "source={{ uri: playing ? walkthroughStages[stage] : walkthroughPoster }}",
+  );
 });

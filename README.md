@@ -20,7 +20,7 @@ It's simple to use, too!
 
 ## How it works
 
-Open **Secrets & sign-in** to see the five steps, then select **Play demo** to watch the walkthrough once. It uses sample data and makes no requests. To try it yourself, connect Bitwarden with the dedicated masked setup dialog, then sign in on Firecrawl’s website to get an API key. Save the key in Bitwarden; a host admin must [configure the Firecrawl search action](#firecrawl-search). Firecrawl sign-in is not a Paseo connection by itself.
+Open **Secrets & sign-in**, then select **Play demo** to walk through the four steps once. Each step appears on its own with matching text. It uses sample data and makes no requests. To try it yourself, connect Bitwarden with the dedicated masked setup dialog, then sign in on Firecrawl’s website to get an API key. Save the key in Bitwarden; a host admin must [configure the Firecrawl search action](#firecrawl-search). Firecrawl sign-in is not a Paseo connection by itself.
 
 Once a query-enabled search action is available, select **Add Firecrawl record ID to draft**, then type your search request. Nothing is sent until you send the draft. When **Secrets · Approval needed** appears, review the destination and search query, then choose **Approve once** or **Deny**. Live searches may use Firecrawl credits. To add an existing record by ID, search for it in the picker and select its name. Only the ID is added to the Paseo chat draft; no key is shared and nothing is sent.
 
