@@ -18,7 +18,7 @@ It's simple to use, too!
   <li>**Search Bitwarden secrets** by name or ID. Secret values stay out of chat. If the agent needs to use a configured action, review its destination and approve one use in this chat.
   <li>elect the **Google** or **Microsoft** icon to browse that provider’s apps and sign in through browser consent, if your host offers them. You do not need to connect Bitwarden first. App sign-in does not grant an agent access.
 
-## Your first approved action
+## How it works
 
 Open **Secrets & sign-in** to see the five steps, then select **Play demo** to watch the walkthrough once. It uses sample data and makes no requests. To try it yourself, connect Bitwarden with the dedicated masked setup dialog, then sign in on Firecrawl’s website to get an API key. Save the key in Bitwarden; a host admin must [configure the Firecrawl search action](#firecrawl-search). Firecrawl sign-in is not a Paseo connection by itself.
 
