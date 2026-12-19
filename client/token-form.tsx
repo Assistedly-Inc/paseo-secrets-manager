@@ -21,7 +21,21 @@ interface TokenDialogProps {
   onClose(): void;
 }
 
-export function MachineTokenDialog({ theme, host, onConnected, onClose }: TokenDialogProps) {
+export function MachineTokenDialog(props: TokenDialogProps) {
+  return <MachineTokenForm {...props} />;
+}
+
+export function InlineMachineTokenForm(props: TokenDialogProps) {
+  return <MachineTokenForm {...props} inline />;
+}
+
+function MachineTokenForm({
+  theme,
+  host,
+  onConnected,
+  onClose,
+  inline = false,
+}: TokenDialogProps & { inline?: boolean }) {
   const begin = useRpc(beginMachineToken);
   const save = useRpc(saveMachineToken);
   const input = useRef<NativeTextInput>(null);
@@ -78,6 +92,111 @@ export function MachineTokenDialog({ theme, host, onConnected, onClose }: TokenD
     onClose();
   }
 
+  const content = (
+    <>
+      <Text style={{ color: theme.colors.foregroundMuted }}>
+        Use a read-only Bitwarden Secrets Manager machine-account token. You can reuse the same
+        token in a new Paseo session until it expires or is revoked.
+      </Text>
+      <Pressable accessibilityRole="link" onPress={openMachineAccounts}>
+        <Text style={{ color: colors.accent, textDecorationLine: "underline" }}>
+          Click here to go to your Machine Accounts page
+        </Text>
+      </Pressable>
+      <Text style={{ color: colors.foregroundMuted }}>
+        In Bitwarden Secrets Manager, select Machine Accounts for your organization.
+      </Text>
+      {linkError && (
+        <Text accessibilityLiveRegion="polite" selectable style={foreground}>
+          Could not open Bitwarden. Open {secretsManagerUrl} in your browser.
+        </Text>
+      )}
+      <View style={{ gap: 8 }}>
+        <Text style={[foreground, { fontSize: 16, fontWeight: "600" }]}>{tokenPrompt}</Text>
+        <TextInput
+          ref={input}
+          accessibilityLabel={tokenPrompt}
+          placeholder="Paste access token"
+          placeholderTextColor={colors.foregroundMuted}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          returnKeyType="go"
+          onSubmitEditing={connect}
+          secureTextEntry
+          autoCorrect={false}
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={4096}
+          editable={!busy}
+          onChangeText={(token) => {
+            value.current = token;
+            setHasToken(Boolean(token.trim()));
+          }}
+          style={[
+            foreground,
+            {
+              backgroundColor: colors.surface2,
+              borderColor: focused ? colors.accent : colors.border,
+              borderWidth: 2,
+              borderRadius: 8,
+              minHeight: 52,
+              width: "100%",
+              maxWidth: "100%",
+              minWidth: 0,
+              flexShrink: 1,
+              paddingHorizontal: 14,
+              paddingVertical: 12,
+              fontSize: 16,
+            },
+          ]}
+        />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: goDisabled, busy }}
+            disabled={goDisabled}
+            onPress={connect}
+            style={({ pressed }) => ({
+              alignItems: "center",
+              justifyContent: "center",
+              minWidth: 92,
+              minHeight: 44,
+              paddingHorizontal: 16,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: goDisabled ? colors.border : colors.accent,
+              backgroundColor: goDisabled ? colors.surface2 : colors.accent,
+              opacity: pressed ? 0.85 : 1,
+            })}
+          >
+            <Text
+              style={{
+                color: goDisabled ? colors.foregroundMuted : colors.accentForeground,
+                fontSize: 16,
+                fontWeight: "600",
+              }}
+            >
+              {busy ? "Connecting…" : "Go"}
+            </Text>
+          </Pressable>
+          <Button title="Cancel" disabled={busy} onPress={close} />
+        </View>
+        {error ? (
+          <Text accessibilityLiveRegion="polite" style={foreground}>
+            Could not connect. Check the token and the host’s bws setup.
+          </Text>
+        ) : null}
+      </View>
+    </>
+  );
+  if (inline) {
+    return (
+      <View style={{ gap: 8, width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
+        {content}
+      </View>
+    );
+  }
   return (
     <Modal
       title="Connect to Bitwarden"
@@ -86,98 +205,7 @@ export function MachineTokenDialog({ theme, host, onConnected, onClose }: TokenD
         if (!open) close();
       }}
     >
-      <Modal.Content>
-        <Text style={{ color: theme.colors.foregroundMuted }}>
-          Use a read-only Bitwarden Secrets Manager machine-account token. You can reuse the same
-          token in a new Paseo session until it expires or is revoked.
-        </Text>
-        <Pressable accessibilityRole="link" onPress={openMachineAccounts}>
-          <Text style={{ color: colors.accent, textDecorationLine: "underline" }}>
-            Click here to go to your Machine Accounts page
-          </Text>
-        </Pressable>
-        <Text style={{ color: colors.foregroundMuted }}>
-          In Bitwarden Secrets Manager, select Machine Accounts for your organization.
-        </Text>
-        {linkError && (
-          <Text accessibilityLiveRegion="polite" selectable style={foreground}>
-            Could not open Bitwarden. Open {secretsManagerUrl} in your browser.
-          </Text>
-        )}
-        <View style={{ gap: 8 }}>
-          <Text style={[foreground, { fontSize: 16, fontWeight: "600" }]}>{tokenPrompt}</Text>
-          <TextInput
-            ref={input}
-            accessibilityLabel={tokenPrompt}
-            placeholder="Paste access token"
-            placeholderTextColor={colors.foregroundMuted}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            returnKeyType="go"
-            onSubmitEditing={connect}
-            secureTextEntry
-            autoCorrect={false}
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={4096}
-            editable={!busy}
-            onChangeText={(token) => {
-              value.current = token;
-              setHasToken(Boolean(token.trim()));
-            }}
-            style={[
-              foreground,
-              {
-                backgroundColor: colors.surface2,
-                borderColor: focused ? colors.accent : colors.border,
-                borderWidth: 2,
-                borderRadius: 8,
-                minHeight: 52,
-                paddingHorizontal: 14,
-                paddingVertical: 12,
-                fontSize: 16,
-              },
-            ]}
-          />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: goDisabled, busy }}
-              disabled={goDisabled}
-              onPress={connect}
-              style={({ pressed }) => ({
-                alignItems: "center",
-                justifyContent: "center",
-                minWidth: 92,
-                minHeight: 44,
-                paddingHorizontal: 16,
-                borderRadius: 8,
-                borderWidth: 1,
-                borderColor: goDisabled ? colors.border : colors.accent,
-                backgroundColor: goDisabled ? colors.surface2 : colors.accent,
-                opacity: pressed ? 0.85 : 1,
-              })}
-            >
-              <Text
-                style={{
-                  color: goDisabled ? colors.foregroundMuted : colors.accentForeground,
-                  fontSize: 16,
-                  fontWeight: "600",
-                }}
-              >
-                {busy ? "Connecting…" : "Go"}
-              </Text>
-            </Pressable>
-            <Button title="Cancel" disabled={busy} onPress={close} />
-          </View>
-          {error ? (
-            <Text accessibilityLiveRegion="polite" style={foreground}>
-              Could not connect. Check the token and the host’s bws setup.
-            </Text>
-          ) : null}
-        </View>
-      </Modal.Content>
+      <Modal.Content>{content}</Modal.Content>
     </Modal>
   );
 }

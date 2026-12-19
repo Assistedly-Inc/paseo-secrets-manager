@@ -1,8 +1,8 @@
-# Paseo Secret Passwords & Secrets Manager
+# Paseo Secret Pass
 
 Never let your bots see your secrets!
 
-Paseo Secret Passwords & Secrets Manager keeps your credentials secret, by only printing Bitwarden Secrets IDs in chats.
+Paseo Secret Pass keeps your credentials secret by printing only Bitwarden Secrets Manager record IDs in chats.
 
 ![Add Bitwarden secrets or authenticate Google, Microsoft, Hubspot and other services without ever revealing secrets or passwords!](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-app-connected.png)
 
@@ -22,7 +22,7 @@ It's simple to use, too!
 
 Open **Secrets & sign-in** to watch the walkthrough in the expanded picker. It uses sample data and makes no requests. To try it yourself, connect Bitwarden with the dedicated masked setup dialog, then sign in on Firecrawl’s website to get an API key. Save the key in Bitwarden; a host admin must [configure the Firecrawl search action](#firecrawl-search). Firecrawl sign-in is not a Paseo connection by itself.
 
-Once a query-enabled search action is available, select **Add sample search to draft**. Nothing is sent until you send the draft. When **Secrets · Approval needed** appears, review the destination and search query, then choose **Approve once** or **Deny**. Live searches may use Firecrawl credits. To add an existing record by ID, search for it in the picker and select its name. Only the ID is added to the Paseo chat draft; no key is shared and nothing is sent.
+Once a query-enabled search action is available, select **Add Firecrawl record ID to draft**, then type your search request. Nothing is sent until you send the draft. When **Secrets · Approval needed** appears, review the destination and search query, then choose **Approve once** or **Deny**. Live searches may use Firecrawl credits. To add an existing record by ID, search for it in the picker and select its name. Only the ID is added to the Paseo chat draft; no key is shared and nothing is sent.
 
 ![Animated walkthrough: paste a masked sample token, sign in to Firecrawl, add only the record ID to a Paseo chat draft, send and approve once, and see an example Firecrawl reply](assets/first-approved-action.gif)
 
@@ -36,7 +36,7 @@ Choose **Connect Bitwarden** from the chat’s **Secrets & sign-in** picker or t
 
 Paste the machine-account access token (`BWS_ACCESS_TOKEN`) you [created in Bitwarden Secrets Manager](https://bitwarden.com/help/access-tokens/) into **Enter Bitwarden Secrets Access Token** and select **Go**. Paste it into the connection dialog, not into chat. You can reuse the same token after reconnecting until it expires or is revoked. Bitwarden [web SSO](https://bitwarden.com/help/log-in-to-secrets-manager/) does not replace the machine-account token required by the CLI.
 
-![Approve requests so your bots can work...without sacrificing secrets]([assets/machine-account-token.png](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-review.png))
+![Approve requests so your bots can work...without sacrificing secrets](<[assets/machine-account-token.png](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-review.png)>)
 
 Once connected, type a service name in the **Search Bitwarden secrets** field to filter records and select a row. You can also type the start of a service name after `@` in the chat composer and select a suggestion. This adds only the record ID to your draft; it does not send a message or approve credential use.
 
@@ -44,7 +44,7 @@ Once connected, type a service name in the **Search Bitwarden secrets** field to
 
 ### Add a reference to your chat draft
 
-Select the matching suggestion in the composer or click the record name in **Secrets & sign-in** to add its ID to your draft. If the picker offers **Add to draft** after a service sign-in or approval, that button adds just the service name. Your existing text stays in place. Nothing is sent automatically, and no credential value is added.
+Select the matching suggestion in the composer or click the record name in **Secrets & sign-in** to add its ID to your draft. Approval cards and receipts show the exact Bitwarden record UUID; select it to add only that UUID. Nothing is added automatically. Your existing text stays in place. Nothing is sent automatically, and no credential value is added.
 
 The app encrypts the token submission and the daemon verifies it using `bws`. The plugin holds the verified token in memory only. It clears the token, pending sign-ins, and chat approvals when the last Paseo client disconnects from the host or the plugin stops. Reconnect through the dialog in a new session. Closing the picker or switching chats does not sign you out. This does not revoke the machine-account token in Bitwarden. Tokens saved by older versions are no longer read; this change does not delete those Keychain or Secret Service entries.
 
@@ -85,7 +85,7 @@ For credential use, configure an HTTPS action and approve it separately in the c
 
 `bitwarden_find_actions` searches only eligible host-configured actions by service, action name, Bitwarden record name or ID, or an optional host-defined `aliases` array. A host can add a short `description` to explain when an action should be used. The tool returns matching action names, descriptions, and input requirements—not vault IDs, preset query text, or secret values. Discovery does not authorize execution. If several results fit, have the agent ask which capability to use. If a credential has no eligible action, the host must configure one before it can be used.
 
-`bitwarden_request_approval` is the execution tool: it asks about one configured action by name and waits up to four minutes on the same tool call. When the composer shows **Secrets · Approval needed** with a blinking key (steady if reduced motion is enabled), open it and review the request. For a search, select **Review search query** to see the exact text that will be sent and unlock **Approve once**. If the request expires, no action is sent. Ask the agent to submit a fresh request if you still want to run it. If the user specifies a UUID, include it as `secretId` to require that the host-configured action use that record. An unrelated UUID stops the request before any approval is queued. Review the configured record names under **View action details**. Only an explicit approval of that request runs the action; the result returns to the agent automatically. Denial, cancellation, and expiry leave no usable grant. The manual picker and the following tools remain available for actions approved in advance. `bitwarden_list_approved` lists IDs, action names, and expiries for the current chat. `bitwarden_run_action` takes `{ secretId, action }` and fetches the value only when a current approval matches the configured action. It authenticates only to the fixed HTTPS endpoint, refuses redirects, and returns only HTTP status. It cannot inject values into arbitrary commands. The MVP uses native Paseo tools only; the prototype's unauthenticated loopback MCP endpoint is disabled because it could not enforce chat identity.
+`bitwarden_request_approval` is the execution tool: it asks about one configured action by name and waits up to four minutes on the same tool call. When the composer shows **Secrets · Approval needed** with a blinking key (steady if reduced motion is enabled), open it and review the request. For a search, select **Review search query** to see the exact text that will be sent and unlock **Approve once**. If the request expires, no action is sent. Ask the agent to submit a fresh request if you still want to run it. If the user specifies a UUID, include it as `secretId` to require that the host-configured action use that record. An unrelated UUID stops the request before any approval is queued. Review the configured Bitwarden record IDs under **View action details**. Only an explicit approval of that request runs the action; the result returns to the agent automatically. Denial, cancellation, and expiry leave no usable grant. The manual picker and the following tools remain available for actions approved in advance. `bitwarden_list_approved` lists IDs, action names, and expiries for the current chat. `bitwarden_run_action` takes `{ secretId, action }` and fetches the value only when a current approval matches the configured action. It authenticates only to the fixed HTTPS endpoint, refuses redirects, and returns only HTTP status. It cannot inject values into arbitrary commands. The MVP uses native Paseo tools only; the prototype's unauthenticated loopback MCP endpoint is disabled because it could not enforce chat identity.
 
 **Trust boundary:** Values are not returned to the app, chat, or bot tools. The trusted endpoint still receives the value. Configure trusted endpoints that never log or echo credentials or authentication headers. The daemon and `bws` handle the machine token in memory at runtime. The daemon, its administrators, and same-user processes with credential-store or process access remain trusted. Sandbox untrusted agents away from daemon state, processes, and human-facing Paseo RPCs. Secret names shown in the picker are metadata: use non-sensitive names.
 
@@ -115,7 +115,7 @@ In chat, explicitly name OneCLI when you need CLI or direct API credentials. The
 
 In chat, say **“Sign in to Notion with OneCLI.”** The `onecli_login` tool uses the existing OneCLI Paseo plugin configuration on the daemon. It does not share the provider consent URL with the agent, change OneCLI grants, or import accounts linked in Zapier. Neither vault labels nor secret values supply a browser URL. Use the route you need explicitly; a failure on one route does not authorize a fallback to the other.
 
-After OneCLI confirms a connection or an HTTPS action is approved, the picker offers to add just the service name to the current draft. It preserves existing text and never sends the message. **Always add service names on this device** is off by default; choose **Add to draft** to opt in after checking this preference. Use **Stop automatically adding service names** to turn it off. This does not disconnect Bitwarden or any app.
+App-only sign-in never adds anything to the chat draft. It does not have a Bitwarden record ID.
 
 ### Provision a Cloudflare Worker signing key from Secrets Manager
 
