@@ -24,7 +24,7 @@ Open **Secrets & sign-in** to watch the walkthrough in the expanded picker. It u
 
 Once a query-enabled search action is available, select **Add Firecrawl record ID to draft**, then type your search request. Nothing is sent until you send the draft. When **Secrets · Approval needed** appears, review the destination and search query, then choose **Approve once** or **Deny**. Live searches may use Firecrawl credits. To add an existing record by ID, search for it in the picker and select its name. Only the ID is added to the Paseo chat draft; no key is shared and nothing is sent.
 
-![Animated walkthrough: paste a masked sample token, sign in to Firecrawl, add only the record ID to a Paseo chat draft, send and approve once, and see an example Firecrawl reply](assets/first-approved-action.gif)
+![Animated walkthrough with numbered stage icons 1-5: paste a masked sample token, sign in to Firecrawl, add only the record ID to a Paseo chat draft, send and approve once, and see an example Firecrawl reply](assets/first-approved-action.gif)
 
 ## Host setup
 

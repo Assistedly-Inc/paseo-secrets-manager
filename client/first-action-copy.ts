@@ -2,6 +2,7 @@ export const firecrawlDashboard = "https://www.firecrawl.dev/app/api-keys";
 export const firecrawlSetupGuide =
   "https://github.com/Assistedly-Inc/paseo-secrets-manager#firecrawl-search";
 export const firstSearchQuery = "Paseo plugin documentation";
+export const demoStages = ["Connect", "Firecrawl", "Record ID", "Approve", "Reply"] as const;
 
 export function firstSearchPrompt() {
   return `Use the configured Bitwarden-backed Firecrawl search to find “${firstSearchQuery}”. Request approval for this query in Secrets & sign-in before running it.`;

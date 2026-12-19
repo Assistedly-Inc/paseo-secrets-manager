@@ -10,18 +10,54 @@ FONT_DIR = Path('/System/Library/Fonts/Supplemental')
 FONT_NAMES = ('Arial.ttf', 'Arial Bold.ttf') if FONT_DIR.exists() else (
     'DejaVuSans.ttf', 'DejaVuSans-Bold.ttf'
 )
-BG, CARD, LINE = '#0d1c18', '#182c25', '#355247'
-INK, MUTED, GREEN, ORANGE = '#f2faf6', '#aec8bd', '#c8fc96', '#ffb585'
+BG, CARD, LINE, RAIL = '#F1F7F2', '#FFFFFF', '#BFD4C8', '#E6F0E9'
+INK, MUTED, GREEN, ORANGE = '#16302A', '#556F63', '#2E6B4F', '#A1521F'
 SAMPLE_ID = '00000000-0000-4000-8000-000000000001'
 PROMPT = 'Find Paseo plugin documentation with Firecrawl'
+STAGE_LABELS = ('Connect', 'Firecrawl', 'Record ID', 'Approve', 'Reply')
+RAIL_TOP = 296
+
+
+def font(size, bold=False):
+    name = FONT_NAMES[bold]
+    if FONT_DIR.exists():
+        return ImageFont.truetype(str(FONT_DIR / name), size)
+    return ImageFont.truetype(name, size)
+
+
+def draw_text(draw, x, y, value, size, color, bold=False):
+    draw.text((x, y), value, font=font(size, bold), fill=color, anchor='lt')
+
+
+def draw_centered(draw, cx, cy, value, size, color, bold=False):
+    draw.text((cx, cy), value, font=font(size, bold), fill=color, anchor='mm')
+
+
+def draw_stage_rail(draw, current):
+    """Numbered stage icons 1-5 with labels under every illustrated frame."""
+    draw.rectangle((0, RAIL_TOP, 719, 359), fill=RAIL)
+    draw.line((0, RAIL_TOP, 719, RAIL_TOP), fill=LINE, width=2)
+    for index, label in enumerate(STAGE_LABELS):
+        x = 16 + index * 141
+        reached = index <= current
+        fill = GREEN if reached else '#D5E4DB'
+        draw.ellipse((x, RAIL_TOP + 12, x + 28, RAIL_TOP + 40), fill=fill)
+        draw_centered(
+            draw, x + 14, RAIL_TOP + 26, str(index + 1), 17,
+            '#FFFFFF' if reached else MUTED, True,
+        )
+        draw.text(
+            (x + 36, RAIL_TOP + 26), label, font=font(16, index == current),
+            fill=INK if index == current else MUTED, anchor='lm',
+        )
 
 
 def draw_paseo_chat():
     """Illustrate the desktop host: Sessions rail, agent tab, transcript, composer."""
-    canvas, sidebar, panel = '#18181b', '#131316', '#1f1f22'
-    border, bubble = '#27272a', '#3f3f46'
-    ink, muted = '#fafafa', '#a1a1aa'
-    image = Image.new('RGB', (720, 360), canvas)
+    canvas, sidebar, panel = '#F7F7F8', '#ECEFEC', '#FFFFFF'
+    border, bubble = '#D9DBD8', '#E3EAE5'
+    ink, muted = '#18181B', '#55555F'
+    image = Image.new('RGB', (720, RAIL_TOP), canvas)
     d = ImageDraw.Draw(image)
 
     def text(x, y, value, size, color=ink, bold=False):
@@ -31,66 +67,63 @@ def draw_paseo_chat():
         d.rounded_rectangle((x, y, x+w, y+h), radius=radius, fill=fill, outline=outline)
 
     # Desktop window chrome and native workspace navigation.
-    rect(0, 0, 719, 32, sidebar)
+    rect(0, 0, 719, 28, sidebar)
     for i, color in enumerate(('#fc625d', '#fdbc40', '#34c749')):
-        d.ellipse((14+i*15, 13, 22+i*15, 21), fill=color)
-    text(337, 9, 'Paseo', 15, ink, True)
-    text(584, 11, 'FICTIONAL DEMO', 13, muted, True)
-    rect(0, 33, 137, 326, sidebar)
-    d.line((137, 33, 137, 359), fill=border)
-    text(16, 50, 'Sessions', 17, ink, True)
-    text(107, 47, '+', 21, muted)
-    d.line((12, 78, 124, 78), fill=border)
-    text(16, 92, 'Docs workspace', 13, muted, True)
-    rect(8, 117, 121, 32, border, 6)
-    d.ellipse((17, 130, 23, 136), fill=muted)
-    text(31, 124, 'Find the docs', 14, ink, True)
+        d.ellipse((14+i*15, 10, 22+i*15, 18), fill=color)
+    text(337, 6, 'Paseo', 14, ink, True)
+    text(586, 7, 'FICTIONAL DEMO', 12, muted, True)
+    rect(0, 29, 130, 266, sidebar)
+    d.line((130, 29, 130, 295), fill=border)
+    text(16, 42, 'Sessions', 16, ink, True)
+    text(103, 40, '+', 20, muted)
+    d.line((12, 68, 118, 68), fill=border)
+    text(16, 78, 'Docs workspace', 12, muted, True)
+    rect(8, 102, 113, 28, border, 6)
+    d.ellipse((17, 113, 23, 119), fill=muted)
+    text(29, 108, 'Find the docs', 13, ink, True)
 
     # Chat tab; no plugin header, dialog, or Secret Pass branding.
-    d.line((138, 72, 719, 72), fill=border)
-    rect(151, 40, 140, 32, panel, 5)
-    rect(160, 50, 14, 11, border, 3, muted)
-    d.line([(163, 61), (163, 64), (168, 61)], fill=muted)
-    text(183, 47, 'Find the docs', 15)
-    text(271, 49, '×', 15, muted)
-    text(684, 48, '···', 21, muted, True)
+    d.line((131, 62, 719, 62), fill=border)
+    rect(143, 32, 132, 28, panel, 5)
+    rect(152, 42, 13, 10, border, 3, muted)
+    d.line([(155, 52), (155, 55), (160, 52)], fill=muted)
+    text(172, 38, 'Find the docs', 14)
+    text(253, 39, '×', 14, muted)
+    text(680, 37, '···', 20, muted, True)
 
     # Right-aligned user bubble; the full ID is plain text in the sent message.
-    rect(218, 85, 475, 78, bubble, 15)
-    rect(678, 85, 15, 16, bubble, 3)
-    text(235, 100, PROMPT, 20)
-    text(235, 131, SAMPLE_ID, 22, ink, True)
-    # The example reply is on the chat canvas, not in a plugin card.
+    rect(203, 76, 449, 70, bubble, 15)
+    rect(638, 76, 14, 15, bubble, 3)
+    text(219, 89, PROMPT, 18)
+    text(219, 118, SAMPLE_ID, 21, ink, True)
     reply = (
         'Firecrawl search results suggest rising demand for',
         'Paseo plugins, including tools like Paseo Secrets',
         'Manager that keep API keys out of agent chat.',
     )
     for i, line in enumerate(reply):
-        text(162, 184 + i*25, line, 22)
+        text(150, 166 + i*23, line, 21)
 
     # Standard agent composer with model controls and send arrow.
-    rect(153, 270, 550, 72, panel, 12, bubble)
-    text(166, 283, 'Message the agent, tag @files, or use /commands and /skills', 15, muted)
-    text(168, 316, '⊕', 15, muted)
-    text(189, 316, 'GPT-5.4  ▾', 13, ink)
-    text(269, 316, 'medium  ▾', 13, muted)
-    rect(664, 307, 28, 27, border, 6)
-    d.line([(671, 321), (678, 314), (685, 321)], fill=muted, width=2)
-    d.line((678, 314, 678, 327), fill=muted, width=2)
-    rect(0, 0, 719, 359, None, 1, border)
+    rect(141, 234, 526, 60, panel, 12, border)
+    text(153, 245, 'Message the agent, tag @files, or use /commands and /skills', 14, muted)
+    text(155, 271, '⊕', 14, muted)
+    text(175, 271, 'GPT-5.4  ▾', 12, ink)
+    text(251, 271, 'medium  ▾', 12, muted)
+    rect(630, 264, 26, 25, border, 6)
+    d.line([(637, 278), (643, 271), (649, 278)], fill=muted, width=2)
+    d.line((643, 271, 643, 283), fill=muted, width=2)
+    d.rounded_rectangle((0, 0, 719, 295), radius=12, outline=border, width=2)
     return image
-
-
-def draw_text(draw, x, y, value, size, color, bold=False):
-    font = ImageFont.truetype(str(FONT_DIR / FONT_NAMES[bold]) if FONT_DIR.exists()
-                              else FONT_NAMES[bold], size)
-    draw.text((x, y), value, font=font, fill=color, anchor='lt')
 
 
 def draw_frame(step, phase):
     if step == 4:
-        return draw_paseo_chat()
+        image = Image.new('RGB', (720, 360), RAIL)
+        image.paste(draw_paseo_chat(), (0, 0))
+        d = ImageDraw.Draw(image)
+        draw_stage_rail(d, 4)
+        return image
 
     image = Image.new('RGB', (720, 360), BG)
     d = ImageDraw.Draw(image)
@@ -102,8 +135,8 @@ def draw_frame(step, phase):
         d.rounded_rectangle((x, y, x+w, y+h), radius=10, fill=color, outline=outline, width=2)
 
     def button(x, y, w, label, color=GREEN):
-        box(x, y, w, 46, color)
-        text(x+15, y+12, label, 22, BG, True)
+        box(x, y, w, 44, color)
+        text(x+15, y+11, label, 21, '#FFFFFF', True)
 
     titles = ('Connect Bitwarden', 'Sign in to Firecrawl', 'Copy the record ID',
               'Send it in Paseo chat')
@@ -113,56 +146,53 @@ def draw_frame(step, phase):
                'The ID is added. You choose when to send.')
 
     def chat_message(label):
-        text(43, 112, 'PASEO CHAT', 20, GREEN, True)
-        box(43, 143, 634, 89, BG, LINE)
-        text(58, 150, label, 17, MUTED, True)
-        text(58, 170, PROMPT, 22)
-        text(58, 198, SAMPLE_ID, 25, GREEN, True)
+        text(43, 100, 'PASEO CHAT', 18, GREEN, True)
+        box(43, 126, 634, 82, CARD, LINE)
+        text(58, 132, label, 16, MUTED, True)
+        text(58, 150, PROMPT, 20)
+        text(58, 176, SAMPLE_ID, 23, GREEN, True)
 
-    d.rounded_rectangle((1, 1, 718, 358), radius=17, outline=LINE, width=2)
-    text(25, 19, 'SECRET PASS  /  SAMPLE DATA', 19, GREEN, True)
-    text(646, 18, f'{step+1} / 5', 22, MUTED, True)
-    text(25, 51, titles[step], 34, INK, True)
-    box(24, 100, 672, 196, CARD, LINE)
+    d.rounded_rectangle((1, 1, 718, 294), radius=16, outline=LINE, width=2)
+    text(25, 16, 'SECRET PASS  /  SAMPLE DATA', 18, GREEN, True)
+    text(596, 16, f'STEP {step+1} OF 5', 18, MUTED, True)
+    text(25, 46, titles[step], 31, INK, True)
+    box(24, 90, 672, 166, CARD, LINE)
     footer = footers[step]
     if step == 3 and phase == 1:
-        footer = 'Review the exact query and destination before approving.'
-    text(25, 310, footer, 23, MUTED)
-    for i in range(5):
-        box(25+i*136, 343, 125, 4, GREEN if i <= step else LINE)
+        footer = 'POST https://api.firecrawl.dev/v2/search  ·  Query: Paseo plugin documentation'
+    text(25, 264, footer, 20, MUTED)
+    draw_stage_rail(d, step)
 
     if step == 0:
-        text(43, 119, 'Bitwarden Secrets Manager access token', 25, INK, True)
-        box(43, 162, 634, 52, BG, GREEN)
+        text(43, 106, 'Bitwarden Secrets Manager access token', 23, INK, True)
+        box(43, 146, 634, 48, BG, GREEN)
         if phase == 0:
-            text(58, 175, 'Paste access token', 23, MUTED)
-            box(535, 170, 124, 36, CARD, LINE)
-            text(553, 177, '⌘ V  Paste', 21)
+            text(58, 159, 'Paste access token', 21, MUTED)
+            box(535, 154, 124, 34, CARD, LINE)
+            text(559, 160, 'Paste', 19)
         else:
             for i in range(18):
-                d.ellipse((62+i*15, 185, 70+i*15, 193), fill=INK)
-            text(550, 177, 'Masked', 21, GREEN)
-        button(43, 230, 91, 'Go', GREEN if phase else MUTED)
+                d.ellipse((62+i*15, 165, 70+i*15, 173), fill=INK)
+            text(550, 160, 'Masked', 19, GREEN)
+        button(43, 204, 91, 'Go', GREEN if phase else MUTED)
     elif step == 1:
-        text(43, 119, 'firecrawl.dev  /  API Keys', 24, ORANGE, True)
-        text(43, 169, 'Sign in to get an API key', 28, INK, True)
-        button(43, 230, 172, 'Sign in', ORANGE)
+        text(43, 108, 'firecrawl.dev  /  API Keys', 22, ORANGE, True)
+        text(43, 150, 'Sign in to get an API key', 26, INK, True)
+        button(43, 204, 172, 'Sign in', ORANGE)
     elif step == 2:
-        text(43, 119, 'Secrets & sign-in', 22, MUTED)
-        text(43, 162, 'Firecrawl API key', 26, GREEN, True)
-        d.line((43, 190, 251, 190), fill=GREEN, width=2)
-        d.polygon([(258,172), (264,199), (270,193), (278,202), (284,197),
-                   (276,188), (286,186)], fill=INK, outline=BG, width=2)
-        box(43, 216, 634, 54, BG, GREEN)
-        text(58, 230, SAMPLE_ID, 26, GREEN, True)
+        text(43, 104, 'Secrets & sign-in', 20, MUTED)
+        text(43, 140, 'Firecrawl API key', 24, GREEN, True)
+        d.line((43, 170, 251, 170), fill=GREEN, width=2)
+        d.polygon([(258,152), (264,179), (270,173), (278,182), (284,177),
+                   (276,168), (286,166)], fill=INK, outline=BG, width=2)
+        box(43, 192, 634, 48, BG, GREEN)
+        text(58, 204, SAMPLE_ID, 24, GREEN, True)
     elif step == 3:
         chat_message('DRAFT' if phase == 0 else 'YOU · SENT')
         if phase == 0:
-            button(560, 246, 116, 'Send  ↑')
+            button(560, 220, 116, 'Send  ↑')
         else:
-            text(43, 252, 'POST https://api.firecrawl.dev/v2/search', 20, INK, True)
-            text(43, 274, 'Query: Paseo plugin documentation', 19, MUTED)
-            button(493, 245, 184, 'Approve once')
+            button(493, 220, 184, 'Approve once')
     return image
 
 
@@ -171,7 +201,7 @@ frames = [draw_frame(step, phase) for step, phase in scenes]
 gif = ROOT / 'assets/first-approved-action.gif'
 poster = ROOT / 'assets/first-approved-action-poster.png'
 frames[0].save(gif, save_all=True, append_images=frames[1:], loop=0,
-               duration=[550, 950, 1400, 850, 1550, 2000, 4000], disposal=1)
+               duration=[2200, 2600, 3000, 3000, 3000, 3600, 6000], disposal=1)
 frames[scenes.index((4, 0))].save(poster, optimize=True)
 lines = ['// Generated by design/first-action/render.py. No live credentials or URLs are fetched.']
 for name, mime, path in [('walkthroughGif', 'gif', gif), ('walkthroughPoster', 'png', poster)]:
