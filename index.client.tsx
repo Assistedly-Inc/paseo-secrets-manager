@@ -32,7 +32,9 @@ export default function contribute(client: PluginClientContext) {
     const label = needsApproval ? "Secrets · Approval needed" : "Secrets & sign-in";
     return {
       label,
-      title: needsApproval ? label : "Search Bitwarden secrets or sign in to apps",
+      title: needsApproval
+        ? label
+        : "See the first-action guide, search Bitwarden secrets, or sign in to apps",
       icon: needsApproval ? SecretsApprovalIcon : SecretsKeyIcon,
     };
   }
