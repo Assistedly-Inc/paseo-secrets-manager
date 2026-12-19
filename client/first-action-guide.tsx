@@ -91,10 +91,11 @@ export function FirstActionGuide({
       {step === "ready" && (
         <View style={{ gap: 4 }}>
           <Text style={muted}>
-            Draft a sample search, then send it when ready. Return here when approval is requested
-            to review the query. An approved search may use Firecrawl credits.
+            Add the Firecrawl record ID to your draft, type your search request, then send it when
+            ready. Return here when approval is requested to review the query. An approved search
+            may use Firecrawl credits.
           </Text>
-          <Button title="Add sample search to draft" onPress={onDraftSearch} />
+          <Button title="Add Firecrawl record ID to draft" onPress={onDraftSearch} />
         </View>
       )}
       {linkError && (

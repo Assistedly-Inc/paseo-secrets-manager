@@ -1,6 +1,4 @@
 import { expect, test } from "vitest";
-import { appendServiceName } from "../client/service-draft.js";
-import { chatPreferences } from "../shared/preferences.js";
 import { loginProvider } from "../shared/services.js";
 
 test.each([
@@ -22,15 +20,4 @@ test.each([
   ["Other_GMAIL", null],
 ])("maps only recognized service names: %s", (name, provider) => {
   expect(loginProvider(name)).toBe(provider);
-});
-
-test("only appends the service name and preserves the draft", () => {
-  expect(appendServiceName("", "Gmail")).toBe("Gmail");
-  expect(appendServiceName("Summarize this using", "Gmail")).toBe("Summarize this using Gmail");
-  expect(appendServiceName("For this task:\n", "GitHub")).toBe("For this task:\nGitHub");
-});
-
-test("automatic insertion is opt-in and stored on this device", () => {
-  expect(chatPreferences.scope).toBe("device");
-  expect(chatPreferences.schema.parse({})).toEqual({ autoPasteService: false });
 });

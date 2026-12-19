@@ -2,12 +2,11 @@
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
 import {
   useRpc,
-  useSettings,
   useSubscription,
   type PluginComposer,
   type PluginButtonContentProps,
 } from "@getpaseo/plugin/client";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { Button, Image, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
@@ -23,22 +22,19 @@ import {
 } from "../shared/contracts.js";
 
 import type { ActionInputs } from "../shared/action-inputs.js";
-import { chatPreferences } from "../shared/preferences.js";
 import { serviceNames, type LoginProvider } from "../shared/services.js";
-import { actionTitle } from "./action-copy.js";
-import { appendServiceName } from "./service-draft.js";
 import { ActionRow, type TextColor } from "./action-row.js";
-import { firstActionStep, firstSearchPrompt } from "./first-action-copy.js";
+import { firstActionStep } from "./first-action-copy.js";
 import { FirstActionGuide } from "./first-action-guide.js";
 import { AppSignIn } from "./app-sign-in.js";
 import { OffButton, SecretRow } from "./secret-row.js";
 import { SpreadsheetShortcut } from "./spreadsheet-browser.js";
 import { SpreadsheetReview } from "./spreadsheet-review.js";
-import { ServiceOffer } from "./service-offer.js";
+import { SecretIdLink } from "./secret-id-link.js";
 import { appendSecretId, secretButtonRows } from "./secret-refs.js";
 import type { SignInSuite } from "./sign-in-apps.js";
 import { suiteIcons } from "./sign-in-icons.js";
-import { MachineTokenDialog } from "./token-form.js";
+import { InlineMachineTokenForm } from "./token-form.js";
 
 type Catalog = z.output<typeof catalog.output>;
 type Approved = z.output<typeof listApprovals.output>["approvals"];
@@ -77,9 +73,7 @@ function Picker({
   close,
 }: PickerProps & { agentId: string }) {
   const authenticate = useRpc(launchAuthentication);
-  const preferences = useSettings(chatPreferences);
-  const [serviceToPaste, setServiceToPaste] = useState<string | null>(null);
-  const autoPaste = preferences.status === "ready" && preferences.values.autoPasteService;
+  const [approvedId, setApprovedId] = useState<string | null>(null);
   const load = useRpc(catalog);
   const list = useRpc(listApprovals);
   const grant = useRpc(approve);
@@ -126,6 +120,7 @@ function Picker({
     operation: () => Promise<void>,
     failure = "Bitwarden operation failed. Check the connection or refresh the list.",
   ) {
+    setApprovedId(null);
     setBusy(true);
     setMessage("");
     void operation()
@@ -167,6 +162,9 @@ function Picker({
   );
   const secrets =
     result && query.trim() ? secretButtonRows(result, approved, requested?.action, query) : [];
+  const firstEntry = entries.find(
+    ({ auth, queryFromRequest }) => auth === "firecrawl-search" && queryFromRequest,
+  );
 
   function turnOff(selections: readonly Selection[]) {
     perform(async () => {
@@ -180,13 +178,6 @@ function Picker({
     });
   }
 
-  function pasteService(service: string) {
-    const composer = findComposer(agentId);
-    if (!composer) return false;
-    composer.setPrompt(appendServiceName(composer.prompt, service));
-    return true;
-  }
-
   function addSecretId(id: string) {
     const composer = findComposer(agentId);
     if (!composer) {
@@ -194,7 +185,10 @@ function Picker({
       return;
     }
     const next = appendSecretId(composer.prompt, id);
-    if (next === null) return;
+    if (next === null) {
+      setMessage("No valid Bitwarden record ID is available.");
+      return;
+    }
     try {
       composer.setPrompt(next);
     } catch {
@@ -204,52 +198,19 @@ function Picker({
     close();
   }
 
-  function offerService(service: string) {
-    setServiceToPaste(autoPaste && pasteService(service) ? null : service);
-  }
-
-  function addService(service: string, remember: boolean) {
-    if (!pasteService(service)) {
-      setMessage("Could not find this chat’s draft.");
+  function draftFirstSecretId() {
+    if (!firstEntry) {
+      setMessage("No valid Bitwarden record ID is available for the first action.");
       return;
     }
-    setServiceToPaste(null);
-    if (!remember || preferences.status !== "ready") return;
-    void preferences.save({ autoPasteService: true }, preferences.revision).then((saved) => {
-      if (!saved) setMessage("Name added. Could not save your preference.");
-      return undefined;
-    });
+    addSecretId(firstEntry.secretId);
   }
-
-  function draftFirstSearch() {
-    try {
-      if (pasteService(firstSearchPrompt())) {
-        close();
-        return;
-      }
-    } catch {
-      // Keep the picker open so the user can retry or draft the search by hand.
-    }
-    setMessage(
-      "Could not update this chat’s draft. Ask your agent for a Firecrawl search instead.",
-    );
-  }
-
-  function stopAuto() {
-    if (preferences.status !== "ready") return;
-    void preferences.save({ autoPasteService: false }, preferences.revision).then((saved) => {
-      if (!saved) setMessage("Could not turn off automatic insertion.");
-      return undefined;
-    });
-  }
-
   function launch(provider: LoginProvider) {
     perform(async () => {
       const service = serviceNames[provider];
       const { status } = await authenticate({ provider });
       if (status === "already_connected") {
         setMessage(`${service} is connected. This does not grant chat access.`);
-        offerService(service);
       } else if (status === "consent_opened") {
         setMessage(
           `Finish signing in to ${service} in the host browser, then select ${service} again here to check the connection.`,
@@ -282,44 +243,11 @@ function Picker({
           ? "Approved. Running the requested action."
           : "Approved for one use in this chat.",
       );
-      offerService(actionTitle(entry));
+      setApprovedId(secretId);
       await list({ agentId })
         .then(updateApprovals)
         .catch(() => undefined);
     });
-  }
-
-  const lastSection = footerSection({
-    message,
-    serviceToPaste,
-    suite,
-  });
-  function withUnplug(section: string, content: ReactNode) {
-    if (!autoPaste || section !== lastSection) return content;
-    const disabled = busy || preferences.saving;
-    return (
-      <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
-        <View style={{ flex: 1, minWidth: 0 }}>{content}</View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Stop automatically adding service names"
-          accessibilityState={{ disabled }}
-          disabled={disabled}
-          onPress={stopAuto}
-          style={({ pressed }) => ({
-            width: 44,
-            height: 44,
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 8,
-            backgroundColor: pressed ? theme.colors.surface2 : "transparent",
-            opacity: disabled ? 0.5 : 1,
-          })}
-        >
-          <Icon name="Unplug" size={20} color={theme.colors.foregroundMuted} />
-        </Pressable>
-      </View>
-    );
   }
 
   return (
@@ -333,7 +261,7 @@ function Picker({
         accessibilityRole="header"
         style={[foreground, { fontWeight: "600", paddingHorizontal: 8, paddingTop: 8 }]}
       >
-        Keep Passwords Secret
+        Paseo Secret Pass
       </Text>
       <PickerModes
         theme={theme}
@@ -349,19 +277,16 @@ function Picker({
         onMoreChange={setMoreOpen}
       />
       <SpreadsheetReview agentId={agentId} theme={theme} now={now} />
-      {!showAppSignIn &&
-        withUnplug(
-          "search",
-          <BitwardenSearch
-            theme={theme}
-            refreshing={refreshing}
-            loadError={loadError}
-            onRetry={refreshSecrets}
-            connected={connected}
-          />,
-        )}
-      {withUnplug(
-        "actions",
+      {!showAppSignIn && (
+        <BitwardenSearch
+          theme={theme}
+          refreshing={refreshing}
+          loadError={loadError}
+          onRetry={refreshSecrets}
+          connected={connected}
+        />
+      )}
+      {
         <ActionLists
           requested={requested}
           target={target}
@@ -372,7 +297,7 @@ function Picker({
           connected={connected}
           showAppSignIn={showAppSignIn}
           guideStep={firstActionStep({ connected, refreshing, loadError, entries })}
-          onDraftSearch={draftFirstSearch}
+          onDraftSearch={draftFirstSecretId}
           theme={theme}
           foreground={foreground}
           muted={muted}
@@ -395,53 +320,29 @@ function Picker({
             })
           }
           onRevoke={turnOff}
-        />,
+        />
+      }
+      {suite && (
+        <View key={suite} style={{ gap: 8 }}>
+          <SpreadsheetShortcut suite={suite} agentId={agentId} theme={theme} />
+          <AppSignIn suite={suite} theme={theme} busy={busy} onAuthenticate={launch} />
+        </View>
       )}
-      {suite &&
-        withUnplug(
-          "apps",
-          <View key={suite} style={{ gap: 8 }}>
-            <SpreadsheetShortcut suite={suite} agentId={agentId} theme={theme} />
-            <AppSignIn suite={suite} theme={theme} busy={busy} onAuthenticate={launch} />
-          </View>,
-        )}
-      {serviceToPaste &&
-        withUnplug(
-          "offer",
-          <ServiceOffer
-            service={serviceToPaste}
-            busy={busy}
-            canRemember={preferences.status === "ready"}
-            theme={theme}
-            onAdd={(remember) => addService(serviceToPaste, remember)}
-            onDismiss={() => setServiceToPaste(null)}
-          />,
-        )}
-      {message
-        ? withUnplug(
-            "message",
-            <Text accessibilityLiveRegion="polite" style={foreground}>
-              {message}
-            </Text>,
-          )
-        : null}
+      {approvedId && (
+        <SecretIdLink
+          id={approvedId}
+          color={theme.colors.accent}
+          disabled={busy}
+          onAddId={addSecretId}
+        />
+      )}
+      {message ? (
+        <Text accessibilityLiveRegion="polite" style={foreground}>
+          {message}
+        </Text>
+      ) : null}
     </View>
   );
-}
-
-function footerSection({
-  message,
-  serviceToPaste,
-  suite,
-}: {
-  message: string;
-  serviceToPaste: string | null;
-  suite: SignInSuite | null;
-}) {
-  if (message) return "message";
-  if (serviceToPaste) return "offer";
-  if (suite) return "apps";
-  return "actions";
 }
 
 function PickerModes({
@@ -469,74 +370,56 @@ function PickerModes({
   moreOpen: boolean;
   onMoreChange(open: boolean): void;
 }) {
-  const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
+  const [editingToken, setEditingToken] = useState(false);
   const showConnect = !refreshing && secretCount === null;
   const modes = [
     { label: "Google", target: "google" },
     { label: "Microsoft", target: "microsoft" },
   ] as const;
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingLeft: 12 }}>
-      {secretCount !== null && (
-        <TextInput
-          accessibilityLabel="Search Bitwarden secrets by name or ID"
-          placeholder={`Search ${secretCount} Secrets`}
-          placeholderTextColor={theme.colors.foregroundMuted}
-          value={query}
-          onFocus={() => {
-            onMoreChange(false);
-            onChange(null);
-          }}
-          onChangeText={onQueryChange}
-          style={{
-            flex: 1,
-            minWidth: 108,
-            minHeight: 40,
-            paddingHorizontal: 8,
-            color: theme.colors.foreground,
-            borderWidth: 1,
-            borderRadius: 8,
-            borderColor: suite === null ? theme.colors.accent : theme.colors.border,
-            backgroundColor: suite === null ? theme.colors.surface2 : theme.colors.surface1,
-          }}
-        />
-      )}
-      {showConnect && (
-        <Pressable
-          accessibilityLabel="Connect Bitwarden"
-          accessibilityRole="button"
-          onPress={() => {
-            onMoreChange(false);
-            setTokenDialogOpen(true);
-          }}
-          style={{
-            paddingHorizontal: 8,
-            minWidth: 40,
-            minHeight: 40,
-            alignItems: "center",
-            justifyContent: "center",
-            borderWidth: 1,
-            borderRadius: 8,
-            borderColor: theme.colors.accent,
-            backgroundColor: theme.colors.accent,
-          }}
-        >
-          <Text style={{ color: theme.colors.accentForeground, fontWeight: "400" }}>
-            Connect Bitwarden
-          </Text>
-        </Pressable>
-      )}
-      {modes.map(({ label, target }) => {
-        const selected = suite === target;
-        return (
+    <View style={{ gap: 8, width: "100%", maxWidth: "100%", minWidth: 0 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          gap: 6,
+          paddingLeft: 12,
+          width: "100%",
+          maxWidth: "100%",
+          minWidth: 0,
+        }}
+      >
+        {secretCount !== null && (
+          <TextInput
+            accessibilityLabel="Search Bitwarden secrets by name or ID"
+            placeholder={`Search ${secretCount} Secrets`}
+            placeholderTextColor={theme.colors.foregroundMuted}
+            value={query}
+            onFocus={() => {
+              onMoreChange(false);
+              onChange(null);
+            }}
+            onChangeText={onQueryChange}
+            style={{
+              flex: 1,
+              minWidth: 108,
+              minHeight: 40,
+              paddingHorizontal: 8,
+              color: theme.colors.foreground,
+              borderWidth: 1,
+              borderRadius: 8,
+              borderColor: suite === null ? theme.colors.accent : theme.colors.border,
+              backgroundColor: suite === null ? theme.colors.surface2 : theme.colors.surface1,
+            }}
+          />
+        )}
+        {showConnect && !editingToken && (
           <Pressable
-            key={label}
-            accessibilityLabel={`Sign in to ${label} apps`}
+            accessibilityLabel="Connect Bitwarden"
             accessibilityRole="button"
-            accessibilityState={{ selected }}
             onPress={() => {
               onMoreChange(false);
-              onChange(target);
+              setEditingToken(true);
             }}
             style={{
               paddingHorizontal: 8,
@@ -546,50 +429,86 @@ function PickerModes({
               justifyContent: "center",
               borderWidth: 1,
               borderRadius: 8,
-              borderColor: selected ? theme.colors.accent : theme.colors.border,
-              backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
+              borderColor: theme.colors.accent,
+              backgroundColor: theme.colors.accent,
             }}
           >
-            <Image
-              accessible={false}
-              source={{ uri: suiteIcons[target] }}
-              style={{ width: 23, height: 23 }}
-            />
+            <Text style={{ color: theme.colors.accentForeground, fontWeight: "400" }}>
+              Connect Bitwarden
+            </Text>
           </Pressable>
-        );
-      })}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="More sign-in services"
-        accessibilityState={{ expanded: moreOpen }}
-        onPress={() => onMoreChange(!moreOpen)}
-        style={{
-          width: 40,
-          height: 40,
-          alignItems: "center",
-          justifyContent: "center",
-          borderWidth: 1,
-          borderRadius: 8,
-          borderColor: moreOpen ? theme.colors.accent : theme.colors.border,
-          backgroundColor: moreOpen ? theme.colors.surface2 : theme.colors.surface1,
-        }}
-      >
-        <Icon
-          name={moreOpen ? "ChevronDown" : "ChevronUp"}
-          size={20}
-          color={theme.colors.foreground}
-        />
-      </Pressable>
-      {tokenDialogOpen && (
-        <MachineTokenDialog
-          theme={theme}
-          host={host}
-          onClose={() => setTokenDialogOpen(false)}
-          onConnected={() => {
-            setTokenDialogOpen(false);
-            void onConnected();
+        )}
+        {modes.map(({ label, target }) => {
+          const selected = suite === target;
+          return (
+            <Pressable
+              key={label}
+              accessibilityLabel={`Sign in to ${label} apps`}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              onPress={() => {
+                onMoreChange(false);
+                onChange(target);
+              }}
+              style={{
+                paddingHorizontal: 8,
+                minWidth: 40,
+                minHeight: 40,
+                alignItems: "center",
+                justifyContent: "center",
+                borderWidth: 1,
+                borderRadius: 8,
+                borderColor: selected ? theme.colors.accent : theme.colors.border,
+                backgroundColor: selected ? theme.colors.surface2 : theme.colors.surface1,
+              }}
+            >
+              <Image
+                accessible={false}
+                source={{ uri: suiteIcons[target] }}
+                style={{ width: 23, height: 23 }}
+              />
+            </Pressable>
+          );
+        })}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="More sign-in services"
+          accessibilityState={{ expanded: moreOpen }}
+          onPress={() => onMoreChange(!moreOpen)}
+          style={{
+            width: 40,
+            height: 40,
+            alignItems: "center",
+            justifyContent: "center",
+            borderWidth: 1,
+            borderRadius: 8,
+            borderColor: moreOpen ? theme.colors.accent : theme.colors.border,
+            backgroundColor: moreOpen ? theme.colors.surface2 : theme.colors.surface1,
           }}
-        />
+        >
+          <Icon
+            name={moreOpen ? "ChevronDown" : "ChevronUp"}
+            size={20}
+            color={theme.colors.foreground}
+          />
+        </Pressable>
+      </View>
+      {showConnect && editingToken && (
+        <ScrollView
+          style={{ width: "100%", maxWidth: "100%", maxHeight: 320 }}
+          contentContainerStyle={{ paddingBottom: 8 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <InlineMachineTokenForm
+            theme={theme}
+            host={host}
+            onClose={() => setEditingToken(false)}
+            onConnected={() => {
+              setEditingToken(false);
+              void onConnected();
+            }}
+          />
+        </ScrollView>
       )}
     </View>
   );
@@ -706,11 +625,13 @@ function ApprovedList({
   theme,
   busy,
   onRevoke,
+  onAddSecretId,
 }: {
   approved: Approved;
   entries: Catalog["entries"];
   theme: PluginButtonContentProps["theme"];
   busy: boolean;
+  onAddSecretId(id: string): void;
   onRevoke(selections: readonly Selection[]): void;
 }) {
   return (
@@ -733,6 +654,12 @@ function ApprovedList({
               >
                 {title}
               </Text>
+              <SecretIdLink
+                id={secretId}
+                color={theme.colors.accent}
+                disabled={busy}
+                onAddId={onAddSecretId}
+              />
               <Text style={{ color: theme.colors.foregroundMuted }}>
                 {approvalStatus({ used, outcome, expiresAt })}
               </Text>
@@ -837,6 +764,7 @@ function ActionLists({
           theme={theme}
           busy={busy}
           onRevoke={onRevoke}
+          onAddSecretId={onAddSecretId}
         />
       )}
       {showGuide && (
