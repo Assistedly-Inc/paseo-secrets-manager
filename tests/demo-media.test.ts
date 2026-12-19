@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { expect, test } from "vitest";
-import { demoStageDetails, demoStages } from "../client/first-action-copy.js";
+import { demoStages } from "../client/first-action-copy.js";
 
 const guide = readFileSync(new URL("../client/first-action-guide.tsx", import.meta.url), "utf8");
 const renderer = readFileSync(new URL("../design/first-action/render.py", import.meta.url), "utf8");
@@ -13,28 +13,24 @@ const poster = statSync(
 test("demo exposes four steps in order", () => {
   expect([...demoStages]).toEqual([
     "Connect Bitwarden",
-    "Copy ID--Never a Secret!",
-    "Send it Paseo",
-    "No secrets...No sweat!",
+    "Search for Secret",
+    "Copy ID in chat",
+    "You're authenticated!",
   ]);
-  expect(demoStageDetails).toHaveLength(4);
-  expect(demoStageDetails[0]).toBe("Start by clicking Connect Bitwarden button.");
-  expect(guide).toMatch(/\{stage !== 0 && \(\s*<Text[^>]*>\s*\{`Step /);
+  for (const label of demoStages) expect(renderer).toContain(label);
 });
 
-test("artwork drops the redundant bottom step rail", () => {
-  expect(renderer).not.toContain("draw_stage_rail");
-  expect(renderer).toContain("STAGE_OF_STEP = {0: 0, 1: 0, 2: 1, 3: 2, 4: 3}");
-  expect(renderer).toContain("STEP {stage+1} OF 4");
-});
-
-test("panel shows one step at a time and syncs the copy to each transition", () => {
+test("walkthrough shows only one step label and no explanatory subtitles", () => {
   expect(guide).toContain("walkthroughStages[stage]");
-  expect(guide).toContain("`Step ${stage + 1} of ${demoStages.length}: ${demoStages[stage]}`");
-  expect(guide).toContain("demoStageDetails[stage]");
-  expect(guide).toContain("setStage(stage + 1)");
+  expect(guide).toContain("`Step ${stage + 1}: ${demoStages[stage]}`");
+  expect(guide).not.toContain("demoStageDetails");
+  expect(guide).not.toContain("stage !== 0");
   expect(guide).not.toContain("demoStages.map");
-  expect(guide).not.toContain("Play the demo to walk through");
+  expect(renderer).not.toContain("footer");
+  expect(renderer).not.toContain("draw_stage_rail");
+  expect(renderer).toContain(
+    "frames = [add_step_label(frame, stage) for stage, frame in enumerate(stage_frames)]",
+  );
 });
 
 test("demo media ships one still per step", () => {
@@ -43,22 +39,15 @@ test("demo media ships one still per step", () => {
   expect(stageBlock.split("data:image/png;base64,").length - 1).toBe(4);
 });
 
-test("demo playback is slowed with a readable dwell per frame", () => {
-  const durations = renderer.match(/duration=\[([^\]]+)\]/)?.[1] ?? "";
-  const values = durations
-    .split(",")
-    .map((value) => Number(value.trim()))
-    .filter((value) => Number.isFinite(value));
-
-  expect(values.length).toBe(6);
-  expect(Math.min(...values)).toBeGreaterThanOrEqual(2000);
-  expect(values.reduce((total, value) => total + value, 0)).toBeGreaterThanOrEqual(20000);
+test("the GitHub animation uses the same timing as the panel", () => {
+  expect(renderer).toContain("STAGE_DURATIONS = [3000, 3000, 3000, 5000]");
+  expect(renderer).toContain("duration=STAGE_DURATIONS");
 });
 
 test("demo art uses a light, inviting palette", () => {
-  expect(renderer).toContain("BG, CARD, LINE, RAIL = '#F8FAFC', '#FFFFFF', '#75839A', '#EDF3FC'");
+  expect(renderer).toContain("BG, CARD, LINE = '#F8FAFC', '#FFFFFF', '#75839A'");
   expect(renderer).toContain(
-    "INK, MUTED, BLUE, GREEN, ORANGE = '#14213D', '#475569', '#174DB7', '#17643F', '#A1521F'",
+    "INK, MUTED, BLUE, GREEN = '#14213D', '#475569', '#174DB7', '#17643F'",
   );
   expect(guide).toContain("backgroundColor: colors.surface1");
   expect(gif).toBeGreaterThan(1000);

@@ -20,11 +20,11 @@ It's simple to use, too!
 
 ## How it works
 
-Open **Secrets & sign-in** to start the four-step walkthrough automatically. Use the play icon to replay it after it ends. With reduced motion enabled, the walkthrough shows a still image. The instructions and image change together, with numbered captions from Step 2 onward. It uses sample data and makes no requests. To try it yourself, connect Bitwarden with the dedicated setup view with a masked token field, then sign in on Firecrawl’s website to get an API key. Save the key in Bitwarden; a host admin must [configure the Firecrawl search action](#firecrawl-search). Firecrawl sign-in is not a Paseo connection by itself.
+Open **Secrets & sign-in** to start the four-step walkthrough automatically. Use the play icon to replay it after it ends. With reduced motion enabled, the walkthrough shows a still image. Each frame shows one short numbered step. It uses sample data and makes no requests. To try it yourself, connect Bitwarden with the dedicated setup view with a masked token field, then sign in on Firecrawl’s website to get an API key. Save the key in Bitwarden; a host admin must [configure the Firecrawl search action](#firecrawl-search). Firecrawl sign-in is not a Paseo connection by itself.
 
 Once a query-enabled search action is available, select **Add Firecrawl record ID to draft**, then type your search request. Nothing is sent until you send the draft. When **Secrets · Approval needed** appears, review the destination and search query, then choose **Approve once** or **Deny**. Live searches may use Firecrawl credits. To add an existing record by ID, search for it in the picker and select its name. Only the ID is added to the Paseo chat draft; no key is shared and nothing is sent.
 
-![Animated walkthrough with numbered stage icons 1-5: paste a masked sample token, sign in to Firecrawl, add only the record ID to a Paseo chat draft, send and approve once, and see an example Firecrawl reply](assets/first-approved-action.gif)
+![Four-step sample walkthrough: Connect Bitwarden, Search for Secret, Copy ID in chat, and You're authenticated!](assets/first-approved-action.gif)
 
 ## Host setup
 

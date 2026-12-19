@@ -3,7 +3,6 @@ import { openExternalUrl, type PluginButtonContentProps } from "@getpaseo/plugin
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Button, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  demoStageDetails,
   demoStages,
   firecrawlDashboard,
   firecrawlSetupGuide,
@@ -110,17 +109,9 @@ export function FirstActionGuide({
           )}
         </View>
       )}
-      <View style={{ gap: 2 }}>
-        {stage !== 0 && (
-          <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "600" }}>
-            {`Step ${stage + 1} of ${demoStages.length}: ${demoStages[stage]}`}
-          </Text>
-        )}
-        <Text style={muted}>{demoStageDetails[stage]}</Text>
-      </View>
-      {reduceMotion && (
-        <Text style={muted}>Reduced motion is on, so the walkthrough shows a still frame.</Text>
-      )}
+      <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "600" }}>
+        {`Step ${stage + 1}: ${demoStages[stage]}`}
+      </Text>
       {step === "setup" && (
         <View style={{ gap: 4 }}>
           <Text style={muted}>

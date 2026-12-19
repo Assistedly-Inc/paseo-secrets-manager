@@ -9,23 +9,26 @@ async function checkPicker(page) {
     exact: true,
   });
   assert.equal(await title.evaluate((el) => getComputedStyle(el).fontSize), "22px");
-  const firstStep = page.getByText("Start by clicking Connect Bitwarden button.", { exact: true });
+  const firstStep = page.getByText("Step 1: Connect Bitwarden", { exact: true });
   const play = page.getByRole("button", { name: "Play walkthrough", exact: true });
   await firstStep.waitFor();
   assert.equal(await play.count(), 0);
-  const secondStep = page.getByText("Step 2 of 4: Copy ID--Never a Secret!", { exact: true });
+  const secondStep = page.getByText("Step 2: Search for Secret", { exact: true });
   await secondStep.waitFor({ timeout: 4000 });
   assert.equal(await page.getByRole("button", { name: "Get Started", exact: true }).count(), 0);
   assert.equal(await firstStep.count(), 0);
   if (process.env.GUIDE_SCREENSHOT) await page.screenshot({ path: process.env.GUIDE_SCREENSHOT });
-  await play.waitFor({ timeout: 14000 });
+  await page.getByText("Step 3: Copy ID in chat", { exact: true }).waitFor({ timeout: 4000 });
+  assert.equal(await secondStep.count(), 0);
+  await page.getByText("Step 4: You're authenticated!", { exact: true }).waitFor({ timeout: 4000 });
+  await play.waitFor({ timeout: 6500 });
   const frame = play.locator("../..").locator("img");
   const { x, y, width, height } = await frame.boundingBox();
   const control = await play.boundingBox();
   assert.ok(Math.abs(control.x + control.width / 2 - (x + width / 2)) < 2);
   assert.ok(Math.abs(control.y + control.height / 2 - (y + height / 2)) < 2);
   assert.equal(await page.getByRole("button", { name: "Play demo", exact: true }).count(), 0);
-  assert.equal(await page.getByText(/^Step 1 of 4:/).count(), 0);
+  assert.equal(await firstStep.count(), 0);
   await play.click();
   await play.waitFor({ state: "hidden" });
   await firstStep.waitFor();
@@ -65,9 +68,8 @@ async function checkRecordInsertion(page) {
 async function checkSetup(page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(`${local}/?scene=setup`);
-  await page.getByText("Reduced motion is on, so the walkthrough shows a still frame.").waitFor();
   assert.equal(await page.getByRole("button", { name: "Play walkthrough" }).count(), 0);
-  await page.getByText("Start by clicking Connect Bitwarden button.", { exact: true }).waitFor();
+  await page.getByText("Step 1: Connect Bitwarden", { exact: true }).waitFor();
   await page.waitForFunction(() =>
     [...document.images].some(
       (img) => img.src.startsWith("data:image/png") && img.complete && img.naturalWidth === 720,
@@ -77,6 +79,16 @@ async function checkSetup(page) {
     await page.getByRole("button", { name: "Add Firecrawl record ID to draft" }).count(),
     0,
   );
+  // Stay on the first frame longer than its normal dwell.
+  await page
+    .getByText("Step 2: Search for Secret", { exact: true })
+    .waitFor({ timeout: 3300, state: "visible" })
+    .then(
+      () => assert.fail("reduced-motion walkthrough advanced"),
+      (error) => {
+        if (error.name !== "TimeoutError") throw error;
+      },
+    );
   await page.getByRole("button", { name: "Open Firecrawl sign-in / API keys" }).click();
   assert.deepEqual(await page.evaluate(() => window.fixtureLinks), [
     "https://www.firecrawl.dev/app/api-keys",
@@ -115,10 +127,7 @@ async function checkSetup(page) {
     );
   }
   assert.equal(await page.getByRole("button", { name: "More sign-in services" }).count(), 0);
-  assert.equal(
-    await page.getByText("Start by clicking Connect Bitwarden button.", { exact: true }).count(),
-    0,
-  );
+  assert.equal(await page.getByText("Step 1: Connect Bitwarden", { exact: true }).count(), 0);
   assert.equal(await submit.isEnabled(), false);
   await machineAccounts.click();
   assert.deepEqual(await page.evaluate(() => window.fixtureLinks), [
