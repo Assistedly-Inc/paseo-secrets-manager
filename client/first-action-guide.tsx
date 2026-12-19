@@ -22,11 +22,23 @@ export function FirstActionGuide({
   const [playing, setPlaying] = useState(false);
   const [mediaError, setMediaError] = useState(false);
   const [linkError, setLinkError] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
   useEffect(() => {
+    let active = true;
     const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (reduce) => {
+      setReduceMotion(reduce);
       if (reduce) setPlaying(false);
     });
-    return () => subscription.remove();
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .then((reduce) => {
+        if (active) setReduceMotion(reduce);
+        return undefined;
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
   }, []);
 
   function open(url: string) {
@@ -46,11 +58,44 @@ export function FirstActionGuide({
         backgroundColor: colors.surface1,
       }}
     >
-      <View style={{ gap: 2 }}>
+      <Text accessibilityRole="header" style={{ color: colors.foreground, fontWeight: "600" }}>
+        Share a record ID, not a secret.
+      </Text>
+      <View
+        accessibilityLabel="Demo stages: 1 Connect Bitwarden, 2 Choose Service, 3 Copy ID, 4 Send it Paseo, 5 No secrets"
+        style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
+      >
         {demoStages.map((stage, index) => (
-          <Text key={stage} style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>
-            {`${index + 1}. ${stage}`}
-          </Text>
+          <View
+            key={stage}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: 999,
+              paddingHorizontal: 6,
+              paddingVertical: 2,
+              backgroundColor: colors.surface2,
+            }}
+          >
+            <View
+              style={{
+                minWidth: 16,
+                height: 16,
+                borderRadius: 8,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: colors.accent,
+              }}
+            >
+              <Text style={{ color: colors.accentForeground, fontSize: 11, fontWeight: "600" }}>
+                {index + 1}
+              </Text>
+            </View>
+            <Text style={{ color: colors.foreground, fontSize: 12 }}>{stage}</Text>
+          </View>
         ))}
       </View>
       {!mediaError && (
@@ -66,7 +111,13 @@ export function FirstActionGuide({
         Demo: select the Firecrawl record to add only its ID to your Paseo draft. After you send it
         and approve the search, the agent replies with what it found using Firecrawl.
       </Text>
-      {!mediaError && !playing && <Button title="Play demo" onPress={() => setPlaying(true)} />}
+      {!mediaError && !playing && !reduceMotion && (
+        <Button title="Play demo" onPress={() => setPlaying(true)} />
+      )}
+      {!mediaError && playing && <Button title="Get Started" onPress={() => setPlaying(false)} />}
+      {reduceMotion && (
+        <Text style={muted}>Reduced motion is on, so the walkthrough shows a still frame.</Text>
+      )}
       {step === "connect" && (
         <Text style={muted}>
           To start, select Connect Bitwarden below. Never paste a token into chat.

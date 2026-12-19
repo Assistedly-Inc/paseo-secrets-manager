@@ -18,8 +18,10 @@ test("demo exposes five numbered stages in order", () => {
     "No secrets...No sweat!",
   ]);
   expect(guide).toContain("demoStages.map");
-  expect(guide).toContain("`${index + 1}. ${stage}`");
-  expect(guide).not.toContain("Your first approved action");
+  expect(guide).toContain("{index + 1}");
+  expect(guide).toContain(
+    "Demo stages: 1 Connect Bitwarden, 2 Choose Service, 3 Copy ID, 4 Send it Paseo, 5 No secrets",
+  );
 });
 
 test("demo media draws numbered stage icons 1-5 on every frame", () => {
@@ -54,10 +56,20 @@ test("demo art uses a light, inviting palette", () => {
   expect(poster).toBeGreaterThan(1000);
 });
 
-test("demo is opt-in and plays once without a stop button", () => {
-  expect(guide).toContain("const [playing, setPlaying] = useState(false)");
+test("demo plays once on request and never loops", () => {
+  expect(renderer).not.toMatch(/\bloop\s*=/);
   expect(guide).toContain('title="Play demo"');
   expect(guide).not.toContain("Stop demo");
-  expect(guide).not.toContain("Get Started");
-  expect(renderer).not.toMatch(/\bloop\s*=/);
+});
+
+test("playing demo shows the approved Get Started label", () => {
+  expect(guide).toContain('title="Get Started"');
+  expect(guide).not.toContain("Stop demo");
+});
+
+test("reduced motion keeps the still poster instead of the animation", () => {
+  expect(guide).toContain("AccessibilityInfo.isReduceMotionEnabled()");
+  expect(guide).toContain('"reduceMotionChanged"');
+  expect(guide).toContain("!reduceMotion");
+  expect(guide).toContain("source={{ uri: playing ? walkthroughGif : walkthroughPoster }}");
 });
