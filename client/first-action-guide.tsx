@@ -67,11 +67,14 @@ export function FirstActionGuide({
         and approve the search, the agent replies with what it found using Firecrawl.
       </Text>
       {!mediaError && (
-        <Button title={playing ? "Stop demo" : "Play demo"} onPress={() => setPlaying(!playing)} />
+        <Button
+          title={playing ? "Get Started" : "Play demo"}
+          onPress={() => setPlaying(!playing)}
+        />
       )}
       {step === "connect" && (
         <Text style={muted}>
-          To start, select Connect Bitwarden above. Never paste a token into chat.
+          To start, select Connect Bitwarden below. Never paste a token into chat.
         </Text>
       )}
       {step === "setup" && (

@@ -263,19 +263,6 @@ function Picker({
       >
         Paseo Secret Pass
       </Text>
-      <PickerModes
-        theme={theme}
-        host={host}
-        suite={suite}
-        onChange={setSuite}
-        secretCount={connected ? records.length : null}
-        query={query}
-        onQueryChange={setQuery}
-        refreshing={refreshing}
-        onConnected={refreshSecrets}
-        moreOpen={moreOpen}
-        onMoreChange={setMoreOpen}
-      />
       <SpreadsheetReview agentId={agentId} theme={theme} now={now} />
       {!showAppSignIn && (
         <BitwardenSearch
@@ -341,6 +328,19 @@ function Picker({
           {message}
         </Text>
       ) : null}
+      <PickerModes
+        theme={theme}
+        host={host}
+        suite={suite}
+        onChange={setSuite}
+        secretCount={connected ? records.length : null}
+        query={query}
+        onQueryChange={setQuery}
+        refreshing={refreshing}
+        onConnected={refreshSecrets}
+        moreOpen={moreOpen}
+        onMoreChange={setMoreOpen}
+      />
     </View>
   );
 }
