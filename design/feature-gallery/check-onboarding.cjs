@@ -1,25 +1,55 @@
 const assert = require("node:assert/strict");
 const { chromium } = require(process.env.PLAYWRIGHT);
-const local = "http://127.0.0.1:37942";
+const local = process.env.PREVIEW_URL || "http://127.0.0.1:37942";
 
 async function checkPicker(page) {
   await page.goto(`${local}/?scene=onboarding`);
-  await page.getByRole("button", { name: "Stop demo" }).waitFor();
+  const steps = [
+    "1. Connect Bitwarden",
+    "2. Choose Service",
+    "3. Copy ID--Never a Secret!",
+    "4. Send it Paseo",
+    "5. No secrets...No sweat!",
+  ];
+  const play = page.getByRole("button", { name: "Play demo", exact: true });
+  await play.waitFor();
+  let previousY = -1;
+  for (const text of steps) {
+    const step = page.getByText(text, { exact: true });
+    await step.waitFor();
+    const { y } = await step.boundingBox();
+    assert.ok(y > previousY, `Step out of order: ${text}`);
+    previousY = y;
+  }
+  for (const control of [
+    page.getByRole("textbox", { name: "Search Bitwarden secrets by name or ID" }),
+    page.getByRole("button", { name: "Sign in to Google apps" }),
+    page.getByRole("button", { name: "Sign in to Microsoft apps" }),
+    page.getByRole("button", { name: "More sign-in services" }),
+  ]) {
+    await control.waitFor();
+    assert.ok((await control.boundingBox()).y > previousY);
+  }
+  assert.equal(await page.locator('img[src^="data:image/gif"]').count(), 0);
+  await play.click();
   assert.equal(await page.getByRole("link", { name: "GitHub sandbox credential" }).count(), 0);
   await page.waitForFunction(() =>
     [...document.images].some(
       (img) => img.src.startsWith("data:image/gif") && img.complete && img.naturalWidth === 720,
     ),
   );
+  assert.equal(await page.getByRole("button", { name: /Stop demo|Get Started/ }).count(), 0);
   if (process.env.GUIDE_SCREENSHOT) await page.screenshot({ path: process.env.GUIDE_SCREENSHOT });
   const search = page.getByRole("textbox", { name: "Search Bitwarden secrets by name or ID" });
   await search.fill("GitHub");
   await page.getByRole("link", { name: "GitHub sandbox credential" }).waitFor();
-  assert.equal(await page.getByText("Your first approved action", { exact: true }).count(), 1);
-  assert.equal(await page.getByRole("button", { name: "Stop demo" }).count(), 0);
+  assert.equal(await page.getByText(steps[0], { exact: true }).count(), 0);
   await search.fill("");
-  await page.getByRole("button", { name: "Add sample search to draft" }).click();
-  await page.locator(".draft").filter({ hasText: "Paseo plugin documentation" }).waitFor();
+  await page.getByRole("button", { name: "Add Firecrawl record ID to draft" }).click();
+  await page
+    .locator(".draft")
+    .filter({ hasText: "00000000-0000-4000-8000-000000000001" })
+    .waitFor();
   assert.equal(await page.evaluate(() => window.fixtureApprovals.length), 0);
 }
 
@@ -51,7 +81,10 @@ async function checkSetup(page) {
       (img) => img.src.startsWith("data:image/png") && img.complete && img.naturalWidth === 720,
     ),
   );
-  assert.equal(await page.getByRole("button", { name: "Add sample search to draft" }).count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: "Add Firecrawl record ID to draft" }).count(),
+    0,
+  );
   await page.getByRole("button", { name: "Open Firecrawl sign-in / API keys" }).click();
   assert.deepEqual(await page.evaluate(() => window.fixtureLinks), [
     "https://www.firecrawl.dev/app/api-keys",

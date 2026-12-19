@@ -252,11 +252,6 @@ function Picker({
 
   return (
     <View style={{ gap: 10, width: layout.compact ? undefined : 360, maxWidth: "100%" }}>
-      {moreOpen && (
-        <View style={{ height: 44, zIndex: 1 }}>
-          <AppSignIn suite="other" theme={theme} busy={busy} onAuthenticate={launch} iconStrip />
-        </View>
-      )}
       <Text
         accessibilityRole="header"
         style={[foreground, { fontWeight: "600", paddingHorizontal: 8, paddingTop: 8 }]}
@@ -328,6 +323,11 @@ function Picker({
           {message}
         </Text>
       ) : null}
+      {moreOpen && (
+        <View style={{ height: 44, zIndex: 1 }}>
+          <AppSignIn suite="other" theme={theme} busy={busy} onAuthenticate={launch} iconStrip />
+        </View>
+      )}
       <PickerModes
         theme={theme}
         host={host}

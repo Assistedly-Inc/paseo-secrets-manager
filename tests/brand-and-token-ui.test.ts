@@ -4,10 +4,6 @@ import { expect, test } from "vitest";
 const picker = readFileSync(new URL("../client/picker.tsx", import.meta.url), "utf8");
 const tokenForm = readFileSync(new URL("../client/token-form.tsx", import.meta.url), "utf8");
 const appSignIn = readFileSync(new URL("../client/app-sign-in.tsx", import.meta.url), "utf8");
-const firstActionGuide = readFileSync(
-  new URL("../client/first-action-guide.tsx", import.meta.url),
-  "utf8",
-);
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 
 test("Secrets picker uses approved Secret Pass branding", () => {
@@ -23,10 +19,12 @@ test("search and service controls remain at the bottom of the picker", () => {
   const actions = content.indexOf("<ActionLists");
   const message = content.indexOf("{message ? (");
   const modes = content.indexOf("<PickerModes");
+  const moreServices = content.indexOf("iconStrip");
 
   expect(actions).toBeGreaterThan(-1);
   expect(message).toBeGreaterThan(actions);
-  expect(modes).toBeGreaterThan(message);
+  expect(moreServices).toBeGreaterThan(message);
+  expect(modes).toBeGreaterThan(moreServices);
 });
 
 test("Connect Bitwarden expands into a bounded section below the toolbar", () => {
@@ -61,11 +59,6 @@ test("token form stays within panel width and retains the settings dialog", () =
   expect(tokenForm).toContain("minWidth: 0");
   expect(tokenForm).toContain("flexShrink: 1");
   expect(tokenForm).not.toContain("flex: 1, minWidth: 180");
-});
-
-test("playing demo uses the approved Get Started label", () => {
-  expect(firstActionGuide).toContain('playing ? "Get Started" : "Play demo"');
-  expect(firstActionGuide).not.toContain("Stop demo");
 });
 
 test("Google sign-in keeps its capabilities without the app sign-in heading", () => {

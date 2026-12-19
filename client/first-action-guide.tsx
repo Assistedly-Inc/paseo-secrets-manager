@@ -22,16 +22,16 @@ export function FirstActionGuide({
   const [playing, setPlaying] = useState(false);
   const [mediaError, setMediaError] = useState(false);
   const [linkError, setLinkError] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
   useEffect(() => {
     let active = true;
-    let preferenceChanged = false;
     const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (reduce) => {
-      preferenceChanged = true;
-      setPlaying(!reduce);
+      setReduceMotion(reduce);
+      if (reduce) setPlaying(false);
     });
     void AccessibilityInfo.isReduceMotionEnabled()
       .then((reduce) => {
-        if (active && !preferenceChanged) setPlaying(!reduce);
+        if (active) setReduceMotion(reduce);
         return undefined;
       })
       .catch(() => undefined);
@@ -59,10 +59,10 @@ export function FirstActionGuide({
       }}
     >
       <Text accessibilityRole="header" style={{ color: colors.foreground, fontWeight: "600" }}>
-        Your first approved action
+        Share a record ID, not a secret.
       </Text>
       <View
-        accessibilityLabel="Demo stages: 1 Connect, 2 Firecrawl, 3 Record ID, 4 Approve, 5 Reply"
+        accessibilityLabel="Demo stages: 1 Connect Bitwarden, 2 Choose Service, 3 Copy ID, 4 Send it Paseo, 5 No secrets"
         style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
       >
         {demoStages.map((stage, index) => (
@@ -94,7 +94,7 @@ export function FirstActionGuide({
                 {index + 1}
               </Text>
             </View>
-            <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{stage}</Text>
+            <Text style={{ color: colors.foreground, fontSize: 12 }}>{stage}</Text>
           </View>
         ))}
       </View>
@@ -111,11 +111,12 @@ export function FirstActionGuide({
         Demo: select the Firecrawl record to add only its ID to your Paseo draft. After you send it
         and approve the search, the agent replies with what it found using Firecrawl.
       </Text>
-      {!mediaError && (
-        <Button
-          title={playing ? "Get Started" : "Play demo"}
-          onPress={() => setPlaying(!playing)}
-        />
+      {!mediaError && !playing && !reduceMotion && (
+        <Button title="Play demo" onPress={() => setPlaying(true)} />
+      )}
+      {!mediaError && playing && <Button title="Get Started" onPress={() => setPlaying(false)} />}
+      {reduceMotion && (
+        <Text style={muted}>Reduced motion is on, so the walkthrough shows a still frame.</Text>
       )}
       {step === "connect" && (
         <Text style={muted}>
