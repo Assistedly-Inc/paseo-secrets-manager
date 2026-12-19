@@ -22,8 +22,8 @@ const theme = {
 const scenes = {
   onboarding: [
     "00 / Start here",
-    "Your first approved action",
-    "The expanded picker plays a walkthrough instead of listing secrets.",
+    "Share a record ID, not a secret.",
+    "Follow five steps or play the optional walkthrough.",
   ],
   setup: ["00 / Start here", "Connect Firecrawl", "Get an API key and configure the action."],
   "firecrawl-review": [

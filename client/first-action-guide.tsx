@@ -23,22 +23,10 @@ export function FirstActionGuide({
   const [mediaError, setMediaError] = useState(false);
   const [linkError, setLinkError] = useState(false);
   useEffect(() => {
-    let active = true;
-    let preferenceChanged = false;
     const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (reduce) => {
-      preferenceChanged = true;
-      setPlaying(!reduce);
+      if (reduce) setPlaying(false);
     });
-    void AccessibilityInfo.isReduceMotionEnabled()
-      .then((reduce) => {
-        if (active && !preferenceChanged) setPlaying(!reduce);
-        return undefined;
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-      subscription.remove();
-    };
+    return () => subscription.remove();
   }, []);
 
   function open(url: string) {
@@ -58,44 +46,11 @@ export function FirstActionGuide({
         backgroundColor: colors.surface1,
       }}
     >
-      <Text accessibilityRole="header" style={{ color: colors.foreground, fontWeight: "600" }}>
-        Your first approved action
-      </Text>
-      <View
-        accessibilityLabel="Demo stages: 1 Connect, 2 Firecrawl, 3 Record ID, 4 Approve, 5 Reply"
-        style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
-      >
+      <View style={{ gap: 2 }}>
         {demoStages.map((stage, index) => (
-          <View
-            key={stage}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 999,
-              paddingHorizontal: 6,
-              paddingVertical: 2,
-              backgroundColor: colors.surface2,
-            }}
-          >
-            <View
-              style={{
-                minWidth: 16,
-                height: 16,
-                borderRadius: 8,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: colors.accent,
-              }}
-            >
-              <Text style={{ color: colors.accentForeground, fontSize: 11, fontWeight: "600" }}>
-                {index + 1}
-              </Text>
-            </View>
-            <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{stage}</Text>
-          </View>
+          <Text key={stage} style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>
+            {`${index + 1}. ${stage}`}
+          </Text>
         ))}
       </View>
       {!mediaError && (
@@ -111,12 +66,7 @@ export function FirstActionGuide({
         Demo: select the Firecrawl record to add only its ID to your Paseo draft. After you send it
         and approve the search, the agent replies with what it found using Firecrawl.
       </Text>
-      {!mediaError && (
-        <Button
-          title={playing ? "Get Started" : "Play demo"}
-          onPress={() => setPlaying(!playing)}
-        />
-      )}
+      {!mediaError && !playing && <Button title="Play demo" onPress={() => setPlaying(true)} />}
       {step === "connect" && (
         <Text style={muted}>
           To start, select Connect Bitwarden below. Never paste a token into chat.

@@ -10,10 +10,16 @@ const poster = statSync(
 ).size;
 
 test("demo exposes five numbered stages in order", () => {
-  expect([...demoStages]).toEqual(["Connect", "Firecrawl", "Record ID", "Approve", "Reply"]);
+  expect([...demoStages]).toEqual([
+    "Connect Bitwarden",
+    "Choose Service",
+    "Copy ID--Never a Secret!",
+    "Send it Paseo",
+    "No secrets...No sweat!",
+  ]);
   expect(guide).toContain("demoStages.map");
-  expect(guide).toContain("{index + 1}");
-  expect(guide).toContain("Demo stages: 1 Connect, 2 Firecrawl, 3 Record ID, 4 Approve, 5 Reply");
+  expect(guide).toContain("`${index + 1}. ${stage}`");
+  expect(guide).not.toContain("Your first approved action");
 });
 
 test("demo media draws numbered stage icons 1-5 on every frame", () => {
@@ -48,7 +54,10 @@ test("demo art uses a light, inviting palette", () => {
   expect(poster).toBeGreaterThan(1000);
 });
 
-test("demo control keeps the approved Get Started label", () => {
-  expect(guide).toContain('playing ? "Get Started" : "Play demo"');
+test("demo is opt-in and plays once without a stop button", () => {
+  expect(guide).toContain("const [playing, setPlaying] = useState(false)");
+  expect(guide).toContain('title="Play demo"');
   expect(guide).not.toContain("Stop demo");
+  expect(guide).not.toContain("Get Started");
+  expect(renderer).not.toMatch(/\bloop\s*=/);
 });
