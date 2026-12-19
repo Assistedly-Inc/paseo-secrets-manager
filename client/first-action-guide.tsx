@@ -115,11 +115,6 @@ export function FirstActionGuide({
       {reduceMotion && (
         <Text style={muted}>Reduced motion is on, so the walkthrough shows a still frame.</Text>
       )}
-      {step === "connect" && (
-        <Text style={muted}>
-          To start, select Connect Bitwarden below. Never paste a token into chat.
-        </Text>
-      )}
       {step === "setup" && (
         <View style={{ gap: 4 }}>
           <Text style={muted}>
