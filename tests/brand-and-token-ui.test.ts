@@ -4,6 +4,10 @@ import { expect, test } from "vitest";
 const picker = readFileSync(new URL("../client/picker.tsx", import.meta.url), "utf8");
 const tokenForm = readFileSync(new URL("../client/token-form.tsx", import.meta.url), "utf8");
 const appSignIn = readFileSync(new URL("../client/app-sign-in.tsx", import.meta.url), "utf8");
+const firstActionGuide = readFileSync(
+  new URL("../client/first-action-guide.tsx", import.meta.url),
+  "utf8",
+);
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 
 test("Secrets picker uses approved Secret Pass branding", () => {
@@ -44,6 +48,11 @@ test("token form stays within panel width and retains the settings dialog", () =
   expect(tokenForm).toContain("minWidth: 0");
   expect(tokenForm).toContain("flexShrink: 1");
   expect(tokenForm).not.toContain("flex: 1, minWidth: 180");
+});
+
+test("playing demo uses the approved Get Started label", () => {
+  expect(firstActionGuide).toContain('playing ? "Get Started" : "Play demo"');
+  expect(firstActionGuide).not.toContain("Stop demo");
 });
 
 test("Google sign-in keeps its capabilities without the app sign-in heading", () => {
