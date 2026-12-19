@@ -6,10 +6,13 @@ const tokenForm = readFileSync(new URL("../client/token-form.tsx", import.meta.u
 const appSignIn = readFileSync(new URL("../client/app-sign-in.tsx", import.meta.url), "utf8");
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 
-test("Secrets picker uses approved Secret Pass branding", () => {
-  expect(picker).toContain("Paseo Secret Pass");
+const manifest = JSON.parse(readFileSync(new URL("../paseo-plugin.json", import.meta.url), "utf8"));
+
+test("the picker and manifest use the Vault title without changing the plugin ID", () => {
+  expect(manifest).toMatchObject({ id: "bitwarden", name: "Passwords & Secrets Vault" });
+  expect(picker).toContain("Passwords & Secrets Vault");
   expect(picker).not.toContain("Keep Passwords Secret");
-  expect(readme).toMatch(/^# Paseo Secret Pass$/m);
+  expect(readme).toMatch(/^# Passwords & Secrets Vault$/m);
 });
 
 test("search and service controls remain at the bottom of the picker", () => {
@@ -27,24 +30,19 @@ test("search and service controls remain at the bottom of the picker", () => {
   expect(modes).toBeGreaterThan(moreServices);
 });
 
-test("Connect Bitwarden expands into a bounded section below the toolbar", () => {
-  const start = picker.indexOf("function PickerModes");
-  const end = picker.indexOf("function BitwardenSearch", start);
-  const modes = picker.slice(start, end);
-  const toolbar = modes.indexOf('flexDirection: "row"');
-  const expandedForm = modes.indexOf("<InlineMachineTokenForm");
+test("Connect Bitwarden replaces the picker with the setup form, without a nested scroll", () => {
+  const start = picker.indexOf("function Picker({");
+  const end = picker.indexOf("function PickerModes", start);
+  const content = picker.slice(start, end);
 
-  expect(modes).toContain("const [editingToken, setEditingToken] = useState(false)");
-  expect(modes).toContain("setEditingToken(true)");
-  expect(modes).toContain("{showConnect && !editingToken && (");
-  expect(modes).toContain("{showConnect && editingToken && (");
-  expect(toolbar).toBeGreaterThan(-1);
-  expect(expandedForm).toBeGreaterThan(toolbar);
-  expect(modes.lastIndexOf("</View>", expandedForm)).toBeGreaterThan(toolbar);
-  expect(modes).toContain("maxHeight: 320");
-  expect(modes).not.toMatch(/height:\s*editingToken|flexGrow:\s*editingToken/);
-  expect(modes).not.toContain("const [tokenDialogOpen, setTokenDialogOpen]");
-  expect(modes).not.toContain("<MachineTokenDialog");
+  expect(content).toMatch(
+    /\{editingToken \? \(\s*<InlineMachineTokenForm[\s\S]*?\/>\s*\) : \(\s*<>/,
+  );
+  expect(content).toContain("setEditingToken(true)");
+  expect(content).not.toContain("<ScrollView");
+  expect(picker.slice(end, picker.indexOf("function BitwardenSearch", end))).toContain(
+    "onPress={onConnect}",
+  );
 });
 
 test("token form stays within panel width and retains the settings dialog", () => {
@@ -53,6 +51,8 @@ test("token form stays within panel width and retains the settings dialog", () =
   expect(tokenForm).toContain("function MachineTokenForm");
   expect(tokenForm).toContain("inline = false");
   expect(tokenForm).toContain("if (inline)");
+  expect(tokenForm).toContain("2. Paste your access token");
+  expect(tokenForm).toContain("secureTextEntry");
   expect(tokenForm).toContain("onFocus={() => setFocused(true)}");
   expect(tokenForm).toContain('width: "100%"');
   expect(tokenForm).toContain('maxWidth: "100%"');

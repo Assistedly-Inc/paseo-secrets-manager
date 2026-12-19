@@ -6,15 +6,15 @@ import type { PluginButtonContentProps } from "@getpaseo/plugin/client";
  * keeping the same contract, so every child component inherits it.
  */
 export const lightPanelColors = {
-  surface0: "#F1F7F2",
+  surface0: "#F8FAFC",
   surface1: "#FFFFFF",
-  surface2: "#E9F2EC",
-  border: "#C4D9CC",
-  foreground: "#16302A",
-  foregroundMuted: "#556F63",
-  accent: "#2E6B4F",
+  surface2: "#EDF3FC",
+  border: "#75839A",
+  foreground: "#14213D",
+  foregroundMuted: "#475569",
+  accent: "#174DB7",
   accentForeground: "#FFFFFF",
-  statusSuccess: "#2E6B4F",
+  statusSuccess: "#17643F",
   statusWarning: "#8A5A12",
   statusDanger: "#9B2C2C",
 } as const;

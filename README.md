@@ -1,8 +1,8 @@
-# Paseo Secret Pass
+# Passwords & Secrets Vault
 
 Never let your bots see your secrets!
 
-Paseo Secret Pass keeps your credentials secret by printing only Bitwarden Secrets Manager record IDs in chats.
+The plugin keeps credential values out of chats by sharing only Bitwarden Secrets Manager record IDs.
 
 ![Add Bitwarden secrets or authenticate Google, Microsoft, Hubspot and other services without ever revealing secrets or passwords!](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-app-connected.png)
 
@@ -20,11 +20,11 @@ It's simple to use, too!
 
 ## How it works
 
-Open **Secrets & sign-in**, then select **Play demo** to walk through the four steps once. Each step appears on its own with matching text. It uses sample data and makes no requests. To try it yourself, connect Bitwarden with the dedicated masked setup dialog, then sign in on Firecrawl’s website to get an API key. Save the key in Bitwarden; a host admin must [configure the Firecrawl search action](#firecrawl-search). Firecrawl sign-in is not a Paseo connection by itself.
+Open **Secrets & sign-in** to start the four-step walkthrough automatically. Use the play icon to replay it after it ends. With reduced motion enabled, the walkthrough shows a still image. Each frame shows one short numbered step. It uses sample data and makes no requests. To try it yourself, connect Bitwarden with the dedicated setup view with a masked token field, then sign in on Firecrawl’s website to get an API key. Save the key in Bitwarden; a host admin must [configure the Firecrawl search action](#firecrawl-search). Firecrawl sign-in is not a Paseo connection by itself.
 
 Once a query-enabled search action is available, select **Add Firecrawl record ID to draft**, then type your search request. Nothing is sent until you send the draft. When **Secrets · Approval needed** appears, review the destination and search query, then choose **Approve once** or **Deny**. Live searches may use Firecrawl credits. To add an existing record by ID, search for it in the picker and select its name. Only the ID is added to the Paseo chat draft; no key is shared and nothing is sent.
 
-![Animated walkthrough with numbered stage icons 1-5: paste a masked sample token, sign in to Firecrawl, add only the record ID to a Paseo chat draft, send and approve once, and see an example Firecrawl reply](assets/first-approved-action.gif)
+![Four-step sample walkthrough: Connect Bitwarden, Search for Secret, Copy ID in chat, and You're authenticated!](assets/first-approved-action.gif)
 
 ## Host setup
 
@@ -38,7 +38,7 @@ Paste the machine-account access token (`BWS_ACCESS_TOKEN`) you [created in Bitw
 
 ![Approve requests so your bots can work...without sacrificing secrets](<[assets/machine-account-token.png](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-review.png)>)
 
-Once connected, type a service name in the **Search Bitwarden secrets** field to filter records and select a row. You can also type the start of a service name after `@` in the chat composer and select a suggestion. This adds only the record ID to your draft; it does not send a message or approve credential use.
+Once connected, type a service name in the **Search Bitwarden secrets** field to filter records and select a row. You can also type the start of a service name after `@` in the chat composer and select a suggestion. This adds `Bitwarden Secrets ID <UUID>` to your draft, without the vault name or credential value. It does not send a message or approve credential use.
 
 ![The composer showing a sample Firecrawl record suggestion](assets/find-service.png)
 
@@ -106,6 +106,8 @@ You can also ask in a new interactive chat: **“Connect Slack in Zapier.”** I
 Open **Secrets & sign-in → Google → List spreadsheets**, then select **Approve once**. Names and IDs appear in Secrets only. No chat draft, terminal command, spreadsheet contents, or Bitwarden connection is needed. If more results are available, select **Approve next page** to read up to 50 more.
 
 This uses the host’s configured **OneCLI agent** and its authorized Google Drive connection. The host administrator should grant read-only Drive metadata access to the intended account and configure an HTTPS proxy (or a trusted loopback proxy). Signing in to Google Sheets, Gmail, or Zapier does not grant Drive access. The plugin rejects remote plaintext proxies before contacting Drive.
+
+For a self-hosted OneCLI instance, follow [TLS for agents](https://onecli.sh/docs/self-hosting/configuration#tls-for-agents): mount the gateway certificate and key (`GATEWAY_TLS_CERT_FILE` and `GATEWAY_TLS_KEY_FILE`), then set `ONECLI_AGENT_PROXY_SCHEME=https` and, if needed, `ONECLI_AGENT_PROXY_TLS_ADDRESS` in the OneCLI API configuration. Enabling HTTPS on the dashboard alone does not secure the agent gateway.
 
 If you ask for the list **in chat** instead, the chat tool requests its own approval in Secrets. Approving that separate request returns the metadata to the chat agent.
 

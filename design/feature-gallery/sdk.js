@@ -52,7 +52,7 @@ const firecrawl = {
 const withFirecrawl = scene === "onboarding" || scene === "firecrawl-review";
 function fixtureRequest() {
   const pending = { id: "00000000-0000-4000-8000-000000000005", action, revision, expiresAt };
-  if (scene === "firecrawl-review") {
+  if (scene === "firecrawl-review" && window.fixtureApprovals.length === 0) {
     return {
       ...pending,
       action: firecrawl.action,
@@ -77,7 +77,17 @@ const responses = {
   }),
   "bitwarden.approvals.list": () => ({
     approvals:
-      scene === "result" ? [{ action, secretId: id, expiresAt, used: true, outcome: 200 }] : [],
+      scene === "result"
+        ? [{ action, secretId: id, expiresAt, used: true, outcome: 200 }]
+        : scene === "firecrawl-review"
+          ? window.fixtureApprovals.map(({ action, secretId }) => ({
+              action,
+              secretId,
+              expiresAt,
+              used: true,
+              outcome: 200,
+            }))
+          : [],
     request: fixtureRequest(),
   }),
   "bitwarden.authentication.providers": () => ({

@@ -25,14 +25,14 @@ function recordLink(value: string, compact = false) {
   return { element, addToDraft };
 }
 
-test("approval links display and insert the UUID, not the vault label", () => {
+test("approval links display and pass the UUID, not the vault label", () => {
   const { element, addToDraft } = recordLink(id);
   expect(element.props.children).toMatchObject({ props: { children: id } });
   element.props.onPress?.();
   expect(addToDraft).toHaveBeenCalledExactlyOnceWith(id);
 });
 
-test("compact search results may show the vault label but still insert only the UUID", () => {
+test("compact search results may show the vault label but still pass only the UUID", () => {
   const { element, addToDraft } = recordLink(id, true);
   expect(element.props.children).toMatchObject({ props: { children: name } });
   element.props.onPress?.();
@@ -48,10 +48,11 @@ test.each(["", name, "not-a-uuid"])("invalid record %j cannot be inserted", (inv
   expect(replaceMention("Use @fire", "Use @fire", invalid)).toBeNull();
 });
 
-test("only the validated UUID is added, preserving existing user text", () => {
-  expect(appendSecretId("Use", id)).toBe("Use " + id);
-  expect(appendSecretId("Use:\n", id)).toBe("Use:\n" + id);
-  expect(replaceMention("Use @fire", "Use @fire", id)).toBe("Use " + id + " ");
+test("all insertions preserve the exact Bitwarden Secrets ID prefix and existing text", () => {
+  expect(appendSecretId("", id)).toBe(`Bitwarden Secrets ID ${id}`);
+  expect(appendSecretId("Use", id)).toBe(`Use Bitwarden Secrets ID ${id}`);
+  expect(appendSecretId("Use:\n", id)).toBe(`Use:\nBitwarden Secrets ID ${id}`);
+  expect(replaceMention("Use @fire", "Use @fire", id)).toBe(`Use Bitwarden Secrets ID ${id} `);
 });
 
 test("picker draft writes stay behind UUID validation and sign-in never inserts a label", () => {

@@ -14,9 +14,10 @@ export function ActionRow({
   entry,
   requested,
   requestedQuery,
+  compact = false,
   foreground,
   muted,
-  green,
+  approvalAccent,
   disabled,
   onApprove,
   linkColor,
@@ -26,9 +27,10 @@ export function ActionRow({
   entry: z.output<typeof catalog.output>["entries"][number];
   requested?: boolean;
   requestedQuery?: string;
+  compact?: boolean;
   foreground: TextColor;
   muted: TextColor;
-  green: string;
+  approvalAccent: string;
   disabled: boolean;
   onApprove(): void;
   linkColor: string;
@@ -44,25 +46,27 @@ export function ActionRow({
   const canApprove = !entry.queryFromRequest || Boolean(requested && requestedQuery);
   return (
     <View style={{ gap: 4 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 6 }}>
-        {requested && <Text style={{ color: green, fontWeight: "600" }}>Requested:</Text>}
-        <SecretIdLink
-          name={entry.name}
-          id={entry.secretId}
-          color={linkColor}
-          disabled={disabled}
-          onAddId={onAddId}
-        />
-      </View>
-      <Text style={foreground}>
-        {entry.action} · {actionTitle(entry)}
-      </Text>
-      <Text selectable style={foreground}>
-        {entry.method} {entry.url}
-      </Text>
-      {entry.binding && <Text style={foreground}>Worker binding: {entry.binding}</Text>}
-      {entry.keywords && (
-        <Text style={foreground}>U.S. English keywords: {entry.keywords.join(", ")}</Text>
+      {!compact && (
+        <>
+          <View
+            style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 6 }}
+          >
+            {requested && (
+              <Text style={{ color: approvalAccent, fontWeight: "600" }}>Requested:</Text>
+            )}
+            <SecretIdLink
+              name={entry.name}
+              id={entry.secretId}
+              color={linkColor}
+              disabled={disabled}
+              onAddId={onAddId}
+            />
+          </View>
+          <Text style={foreground}>
+            {entry.action} · {actionTitle(entry)}
+          </Text>
+          <ActionDestination entry={entry} foreground={foreground} />
+        </>
       )}
       <Pressable
         accessibilityRole="button"
@@ -75,6 +79,7 @@ export function ActionRow({
       {details && (
         <View style={{ gap: 4 }}>
           <Text style={muted}>{actionDescription(entry)}</Text>
+          {compact && <ActionDestination entry={entry} foreground={foreground} />}
           {query && (
             <Text selectable style={foreground}>
               Search query: {query}
@@ -102,7 +107,7 @@ export function ActionRow({
       )}
       {canApprove ? (
         <ApprovalButton
-          color={green}
+          color={approvalAccent}
           title={requested ? "Approve once" : "Turn on for one use"}
           disabled={disabled || Boolean(requested && query && !details)}
           onPress={onApprove}
@@ -111,6 +116,26 @@ export function ActionRow({
         <Text style={muted}>Ask the agent to propose a search query for approval.</Text>
       )}
     </View>
+  );
+}
+
+function ActionDestination({
+  entry,
+  foreground,
+}: {
+  entry: z.output<typeof catalog.output>["entries"][number];
+  foreground: TextColor;
+}) {
+  return (
+    <>
+      <Text selectable style={foreground}>
+        {entry.method} {entry.url}
+      </Text>
+      {entry.binding && <Text style={foreground}>Worker binding: {entry.binding}</Text>}
+      {entry.keywords && (
+        <Text style={foreground}>U.S. English keywords: {entry.keywords.join(", ")}</Text>
+      )}
+    </>
   );
 }
 

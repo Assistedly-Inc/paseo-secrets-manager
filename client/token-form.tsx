@@ -3,14 +3,14 @@
 import { openExternalUrl, useRpc, type PluginHostProps } from "@getpaseo/plugin/client";
 import { Modal, TextInput } from "@getpaseo/plugin/client/ui";
 import { useRef, useState } from "react";
-import { Button, Pressable, Text, type TextInput as NativeTextInput, View } from "react-native";
+import { Pressable, Text, type TextInput as NativeTextInput, View } from "react-native";
 import type { z } from "zod";
 import { beginMachineToken, saveMachineToken } from "../shared/contracts.js";
 import { sealBytes } from "../shared/sealing.js";
 import { setConnectionStatus } from "./connection-status.js";
 
 const secretsManagerUrl = "https://vault.bitwarden.com/#/sm";
-const tokenPrompt = "Enter Bitwarden Secrets Access Token";
+const tokenPrompt = "2. Paste your access token";
 
 type SavedSecrets = z.output<typeof saveMachineToken.output>["secrets"];
 
@@ -94,18 +94,33 @@ function MachineTokenForm({
 
   const content = (
     <>
-      <Text style={{ color: theme.colors.foregroundMuted }}>
-        Use a read-only Bitwarden Secrets Manager machine-account token. You can reuse the same
-        token in a new Paseo session until it expires or is revoked.
-      </Text>
-      <Pressable accessibilityRole="link" onPress={openMachineAccounts}>
-        <Text style={{ color: colors.accent, textDecorationLine: "underline" }}>
-          Click here to go to your Machine Accounts page
+      <Pressable
+        accessibilityRole="link"
+        onPress={openMachineAccounts}
+        style={({ pressed }) => ({
+          minHeight: 44,
+          paddingHorizontal: 16,
+          paddingVertical: 10,
+          borderRadius: 8,
+          backgroundColor: colors.surface1,
+          borderWidth: 1,
+          borderColor: colors.accent,
+          alignItems: "center",
+          justifyContent: "center",
+          opacity: pressed ? 0.85 : 1,
+        })}
+      >
+        <Text
+          style={{
+            color: colors.foreground,
+            fontSize: 16,
+            fontWeight: "600",
+            textAlign: "center",
+          }}
+        >
+          1. Open Bitwarden Machine Accounts ↗
         </Text>
       </Pressable>
-      <Text style={{ color: colors.foregroundMuted }}>
-        In Bitwarden Secrets Manager, select Machine Accounts for your organization.
-      </Text>
       {linkError && (
         <Text accessibilityLiveRegion="polite" selectable style={foreground}>
           Could not open Bitwarden. Open {secretsManagerUrl} in your browser.
@@ -120,7 +135,7 @@ function MachineTokenForm({
           placeholderTextColor={colors.foregroundMuted}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          returnKeyType="go"
+          returnKeyType="done"
           onSubmitEditing={connect}
           secureTextEntry
           autoCorrect={false}
@@ -177,10 +192,18 @@ function MachineTokenForm({
                 fontWeight: "600",
               }}
             >
-              {busy ? "Connecting…" : "Go"}
+              {busy ? "Connecting…" : "Connect Bitwarden"}
             </Text>
           </Pressable>
-          <Button title="Cancel" disabled={busy} onPress={close} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={close}
+            style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 12 }}
+          >
+            <Text style={{ color: colors.foregroundMuted }}>Cancel</Text>
+          </Pressable>
         </View>
         {error ? (
           <Text accessibilityLiveRegion="polite" style={foreground}>
@@ -193,6 +216,9 @@ function MachineTokenForm({
   if (inline) {
     return (
       <View style={{ gap: 8, width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
+        <Text accessibilityRole="header" style={[foreground, { fontWeight: "600" }]}>
+          Connect Bitwarden
+        </Text>
         {content}
       </View>
     );

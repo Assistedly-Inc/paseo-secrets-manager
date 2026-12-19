@@ -4,15 +4,9 @@ export const firecrawlSetupGuide =
 export const firstSearchQuery = "Paseo plugin documentation";
 export const demoStages = [
   "Connect Bitwarden",
-  "Copy ID--Never a Secret!",
-  "Send it Paseo",
-  "No secrets...No sweat!",
-] as const;
-export const demoStageDetails = [
-  "Connect Bitwarden, choose the Firecrawl service, and sign in to Firecrawl.",
-  "Select the record so only its ID reaches the draft. Never a secret.",
-  "Send the draft, then approve the search once.",
-  "The agent replies with what it found. No secret ever reaches chat.",
+  "Search for Secret",
+  "Copy ID in chat",
+  "You're authenticated!",
 ] as const;
 
 export function firstSearchPrompt() {

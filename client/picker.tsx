@@ -94,6 +94,7 @@ function Picker({
   const [query, setQuery] = useState("");
   const [suite, setSuite] = useState<SignInSuite | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [editingToken, setEditingToken] = useState(false);
   const showAppSignIn = suite !== null;
   const [refreshing, setRefreshing] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -151,7 +152,7 @@ function Picker({
 
   const foreground = { color: theme.colors.foreground };
   const muted = { color: theme.colors.foregroundMuted };
-  const green = theme.colors.statusSuccess;
+  const approvalAccent = theme.colors.accent;
   const { connected = false, entries = [], secrets: records = [] } = result ?? {};
   const approved = approvals.filter(({ expiresAt }) => expiresAt > now);
   const requested = pending && pending.expiresAt > now ? pending : null;
@@ -161,6 +162,12 @@ function Picker({
     entries.find(
       ({ action, revision }) => action === requested.action && revision === requested.revision,
     );
+  const firecrawlApproved = approved.some(({ action, secretId }) =>
+    entries.some(
+      (entry) =>
+        entry.action === action && entry.secretId === secretId && entry.auth === "firecrawl-search",
+    ),
+  );
   const credentialNames = useMemo(
     () => new Map(result?.secrets.map(({ secretId, name }) => [secretId, name])),
     [result],
@@ -243,12 +250,14 @@ function Picker({
         ...(requestId ? { requestId } : {}),
         ...(inputs ? { inputs } : {}),
       });
-      setMessage(
-        requestId
-          ? "Approved. Running the requested action."
-          : "Approved for one use in this chat.",
-      );
-      setApprovedId(secretId);
+      if (entry.auth !== "firecrawl-search") {
+        setMessage(
+          requestId
+            ? "Approved. Running the requested action."
+            : "Approved for one use in this chat.",
+        );
+        setApprovedId(secretId);
+      }
       await list({ agentId })
         .then(updateApprovals)
         .catch(() => undefined);
@@ -266,125 +275,156 @@ function Picker({
         padding: 10,
       }}
     >
-      <Text
-        accessibilityRole="header"
-        style={[foreground, { fontWeight: "600", paddingHorizontal: 8, paddingTop: 8 }]}
-      >
-        Paseo Secret Pass
-      </Text>
-      <SpreadsheetReview agentId={agentId} theme={theme} now={now} />
-      {!showAppSignIn && (
-        <BitwardenSearch
+      {editingToken ? (
+        <InlineMachineTokenForm
           theme={theme}
-          refreshing={refreshing}
-          loadError={loadError}
-          onRetry={refreshSecrets}
-          connected={connected}
+          host={host}
+          onClose={() => setEditingToken(false)}
+          onConnected={() => {
+            setEditingToken(false);
+            void refreshSecrets();
+          }}
         />
-      )}
-      {
-        <ActionLists
-          requested={requested}
-          target={target}
-          approved={approved}
-          entries={entries}
-          secrets={secrets}
-          query={query}
-          connected={connected}
-          showAppSignIn={showAppSignIn}
-          guideStep={firstActionStep({ connected, refreshing, loadError, entries })}
-          onDraftSearch={draftFirstSecretId}
-          theme={theme}
-          foreground={foreground}
-          muted={muted}
-          green={green}
-          busy={busy}
-          refreshing={refreshing}
-          onApprove={approveOnce}
-          onAddSecretId={addSecretId}
-          credentialNames={credentialNames}
-          onDismiss={() =>
-            requested &&
-            perform(async () => {
-              const { denied } = await dismiss({ agentId, requestId: requested.id });
-              setMessage(
-                denied
-                  ? "Denied. No request was sent."
-                  : "This approval request is no longer pending.",
-              );
-              updateApprovals(await list({ agentId }));
-            })
+      ) : (
+        <>
+          <View
+            style={{
+              borderLeftWidth: 3,
+              borderLeftColor: theme.colors.accent,
+              borderRadius: 6,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+            }}
+          >
+            <Text
+              accessibilityRole="header"
+              style={[foreground, { fontSize: 22, lineHeight: 27, fontWeight: "700" }]}
+            >
+              Passwords & Secrets Vault
+            </Text>
+          </View>
+          <SpreadsheetReview agentId={agentId} theme={theme} now={now} />
+          <BitwardenSearch
+            appSignIn={showAppSignIn}
+            target={target}
+            firecrawlApproved={firecrawlApproved}
+            theme={theme}
+            refreshing={refreshing}
+            loadError={loadError}
+            onRetry={refreshSecrets}
+            connected={connected}
+          />
+          {
+            <ActionLists
+              requested={requested}
+              target={target}
+              approved={approved}
+              entries={entries}
+              secrets={secrets}
+              query={query}
+              connected={connected}
+              showAppSignIn={showAppSignIn}
+              firecrawlApproved={firecrawlApproved}
+              guideStep={firstActionStep({ connected, refreshing, loadError, entries })}
+              onDraftSearch={draftFirstSecretId}
+              theme={theme}
+              foreground={foreground}
+              muted={muted}
+              approvalAccent={approvalAccent}
+              busy={busy}
+              refreshing={refreshing}
+              onApprove={approveOnce}
+              onAddSecretId={addSecretId}
+              credentialNames={credentialNames}
+              onDismiss={() =>
+                requested &&
+                perform(async () => {
+                  const { denied } = await dismiss({ agentId, requestId: requested.id });
+                  setMessage(
+                    denied
+                      ? "Denied. No request was sent."
+                      : "This approval request is no longer pending.",
+                  );
+                  updateApprovals(await list({ agentId }));
+                })
+              }
+              onRevoke={turnOff}
+            />
           }
-          onRevoke={turnOff}
-        />
-      }
-      {suite && (
-        <View key={suite} style={{ gap: 8 }}>
-          <SpreadsheetShortcut suite={suite} agentId={agentId} theme={theme} />
-          <AppSignIn suite={suite} theme={theme} busy={busy} onAuthenticate={launch} />
-        </View>
+          {suite && (
+            <View key={suite} style={{ gap: 8 }}>
+              <SpreadsheetShortcut suite={suite} agentId={agentId} theme={theme} />
+              <AppSignIn suite={suite} theme={theme} busy={busy} onAuthenticate={launch} />
+            </View>
+          )}
+          {approvedId && (
+            <SecretIdLink
+              id={approvedId}
+              color={theme.colors.accent}
+              disabled={busy}
+              onAddId={addSecretId}
+            />
+          )}
+          {message ? (
+            <Text accessibilityLiveRegion="polite" style={foreground}>
+              {message}
+            </Text>
+          ) : null}
+          {moreOpen && (
+            <View style={{ height: 44, zIndex: 1 }}>
+              <AppSignIn
+                suite="other"
+                theme={theme}
+                busy={busy}
+                onAuthenticate={launch}
+                iconStrip
+              />
+            </View>
+          )}
+          <PickerModes
+            theme={theme}
+            suite={suite}
+            onChange={setSuite}
+            secretCount={connected ? records.length : null}
+            query={query}
+            onQueryChange={setQuery}
+            refreshing={refreshing}
+            onConnect={() => {
+              setMoreOpen(false);
+              setEditingToken(true);
+            }}
+            moreOpen={moreOpen}
+            onMoreChange={setMoreOpen}
+          />
+        </>
       )}
-      {approvedId && (
-        <SecretIdLink
-          id={approvedId}
-          color={theme.colors.accent}
-          disabled={busy}
-          onAddId={addSecretId}
-        />
-      )}
-      {message ? (
-        <Text accessibilityLiveRegion="polite" style={foreground}>
-          {message}
-        </Text>
-      ) : null}
-      {moreOpen && (
-        <View style={{ height: 44, zIndex: 1 }}>
-          <AppSignIn suite="other" theme={theme} busy={busy} onAuthenticate={launch} iconStrip />
-        </View>
-      )}
-      <PickerModes
-        theme={theme}
-        host={host}
-        suite={suite}
-        onChange={setSuite}
-        secretCount={connected ? records.length : null}
-        query={query}
-        onQueryChange={setQuery}
-        refreshing={refreshing}
-        onConnected={refreshSecrets}
-        moreOpen={moreOpen}
-        onMoreChange={setMoreOpen}
-      />
     </View>
   );
 }
 
 function PickerModes({
   theme,
-  host,
   suite,
   onChange,
   secretCount,
   query,
   onQueryChange,
   refreshing,
-  onConnected,
+  onConnect,
   moreOpen,
   onMoreChange,
 }: {
   theme: PluginButtonContentProps["theme"];
-  host: PluginButtonContentProps["host"];
   suite: SignInSuite | null;
   onChange(suite: SignInSuite | null): void;
   secretCount: number | null;
   query: string;
   onQueryChange(text: string): void;
   refreshing: boolean;
-  onConnected(): Promise<void>;
+  onConnect(): void;
   moreOpen: boolean;
   onMoreChange(open: boolean): void;
 }) {
-  const [editingToken, setEditingToken] = useState(false);
   const showConnect = !refreshing && secretCount === null;
   const modes = [
     { label: "Google", target: "google" },
@@ -427,14 +467,11 @@ function PickerModes({
             }}
           />
         )}
-        {showConnect && !editingToken && (
+        {showConnect && (
           <Pressable
             accessibilityLabel="Connect Bitwarden"
             accessibilityRole="button"
-            onPress={() => {
-              onMoreChange(false);
-              setEditingToken(true);
-            }}
+            onPress={onConnect}
             style={{
               paddingHorizontal: 8,
               minWidth: 40,
@@ -507,40 +544,30 @@ function PickerModes({
           />
         </Pressable>
       </View>
-      {showConnect && editingToken && (
-        <ScrollView
-          style={{ width: "100%", maxWidth: "100%", maxHeight: 320 }}
-          contentContainerStyle={{ paddingBottom: 8 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <InlineMachineTokenForm
-            theme={theme}
-            host={host}
-            onClose={() => setEditingToken(false)}
-            onConnected={() => {
-              setEditingToken(false);
-              void onConnected();
-            }}
-          />
-        </ScrollView>
-      )}
     </View>
   );
 }
 
 function BitwardenSearch({
+  appSignIn,
+  target,
+  firecrawlApproved,
   theme,
   refreshing,
   loadError,
   onRetry,
   connected,
 }: {
+  appSignIn: boolean;
+  target: Catalog["entries"][number] | null | undefined;
+  firecrawlApproved: boolean;
   theme: PluginButtonContentProps["theme"];
   refreshing: boolean;
   loadError: boolean;
   onRetry(): Promise<void>;
   connected: boolean;
 }) {
+  if (appSignIn || target?.auth === "firecrawl-search" || firecrawlApproved) return null;
   const muted = { color: theme.colors.foregroundMuted };
   return (
     <View style={{ gap: 8 }}>
@@ -583,7 +610,7 @@ function RequestedAction({
   target,
   foreground,
   muted,
-  green,
+  approvalAccent,
   busy,
   refreshing,
   onApprove,
@@ -596,7 +623,7 @@ function RequestedAction({
   target: Catalog["entries"][number] | null | undefined;
   foreground: TextColor;
   muted: TextColor;
-  green: string;
+  approvalAccent: string;
   busy: boolean;
   refreshing: boolean;
   onApprove(entry: Catalog["entries"][number], requestId?: string, inputs?: ActionInputs): void;
@@ -608,16 +635,19 @@ function RequestedAction({
   return (
     <View style={{ gap: 4 }}>
       <Text accessibilityLiveRegion="polite" style={foreground}>
-        Approval needed by {new Date(requested.expiresAt).toLocaleTimeString()}
+        {target?.auth === "firecrawl-search"
+          ? "Firecrawl approval needed"
+          : `Approval needed by ${new Date(requested.expiresAt).toLocaleTimeString()}`}
       </Text>
       {target ? (
         <ActionRow
           entry={target}
           requested
           requestedQuery={requested.inputs?.query}
+          compact={target.auth === "firecrawl-search"}
           foreground={foreground}
           muted={muted}
-          green={green}
+          approvalAccent={approvalAccent}
           disabled={busy || refreshing}
           onApprove={() => onApprove(target, requested.id, requested.inputs)}
           onAddId={onAddSecretId}
@@ -650,12 +680,25 @@ function ApprovedList({
 }) {
   return (
     <View style={{ gap: 6 }}>
-      <Text accessibilityRole="header" style={{ color: theme.colors.foreground }}>
-        Approved
-      </Text>
+      {approved.some(
+        ({ secretId, action }) =>
+          !entries.some(
+            (entry) =>
+              entry.secretId === secretId &&
+              entry.action === action &&
+              entry.auth === "firecrawl-search",
+          ),
+      ) && (
+        <Text accessibilityRole="header" style={{ color: theme.colors.foreground }}>
+          Approved
+        </Text>
+      )}
       {approved.map(({ secretId, action, expiresAt, used, outcome }) => {
         const entry = entries.find((item) => item.action === action && item.secretId === secretId);
-        const title = entry ? `${entry.name || "Unnamed secret"} · ${action}` : action;
+        const firecrawl = entry?.auth === "firecrawl-search";
+        let title = action;
+        if (firecrawl) title = "Firecrawl access approved";
+        else if (entry) title = `${entry.name || "Unnamed secret"} · ${action}`;
         return (
           <View
             key={`${secretId}:${action}`}
@@ -668,15 +711,22 @@ function ApprovedList({
               >
                 {title}
               </Text>
-              <SecretIdLink
-                id={secretId}
-                color={theme.colors.accent}
-                disabled={busy}
-                onAddId={onAddSecretId}
-              />
-              <Text style={{ color: theme.colors.foregroundMuted }}>
-                {approvalStatus({ used, outcome, expiresAt })}
-              </Text>
+              {!firecrawl && (
+                <SecretIdLink
+                  id={secretId}
+                  color={theme.colors.accent}
+                  disabled={busy}
+                  onAddId={onAddSecretId}
+                />
+              )}
+              {(!firecrawl ||
+                (used &&
+                  outcome !== "in-flight" &&
+                  (typeof outcome !== "number" || outcome < 200 || outcome >= 300))) && (
+                <Text style={{ color: theme.colors.foregroundMuted }}>
+                  {approvalStatus({ used, outcome, expiresAt })}
+                </Text>
+              )}
             </View>
             {used ? (
               <Button
@@ -709,11 +759,12 @@ function ActionLists({
   query,
   connected,
   guideStep,
+  firecrawlApproved,
   onDraftSearch,
   theme,
   foreground,
   muted,
-  green,
+  approvalAccent,
   busy,
   refreshing,
   onApprove,
@@ -732,11 +783,12 @@ function ActionLists({
   connected: boolean;
   showAppSignIn: boolean;
   guideStep: ReturnType<typeof firstActionStep>;
+  firecrawlApproved: boolean;
   onDraftSearch(): void;
   theme: PluginButtonContentProps["theme"];
   foreground: TextColor;
   muted: TextColor;
-  green: string;
+  approvalAccent: string;
   busy: boolean;
   refreshing: boolean;
   onApprove(entry: Catalog["entries"][number], requestId?: string, inputs?: ActionInputs): void;
@@ -747,7 +799,7 @@ function ActionLists({
 }) {
   const searching = Boolean(query.trim());
   const showSecrets = connected && !showAppSignIn && searching;
-  const showGuide = !showAppSignIn && !showSecrets && !requested;
+  const showGuide = !showAppSignIn && !showSecrets && !requested && !firecrawlApproved;
   if (!requested && approved.length === 0 && !showSecrets && !showGuide) return null;
   return (
     <ScrollView
@@ -761,7 +813,7 @@ function ActionLists({
           target={target}
           foreground={foreground}
           muted={muted}
-          green={green}
+          approvalAccent={approvalAccent}
           busy={busy}
           refreshing={refreshing}
           onApprove={onApprove}

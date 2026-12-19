@@ -15,12 +15,12 @@ test("search finds accessible credentials by name or ID without action configura
   expect(matchingSecrets([github, firecrawl], "5344EB")).toEqual([firecrawl]);
 });
 
-test("an @ suggestion replaces only the trailing query and inserts only the ID", () => {
+test("an @ suggestion replaces only the trailing query and inserts a labeled ID", () => {
   const draft = "Use @file for context. Then use @Firecrawl";
   expect(trailingMention("@")).toEqual({ query: "", start: 0 });
   expect(trailingMention(draft)?.query).toBe("Firecrawl");
   expect(replaceMention(draft, draft, firecrawl.secretId)).toBe(
-    `Use @file for context. Then use ${firecrawl.secretId} `,
+    `Use @file for context. Then use Bitwarden Secrets ID ${firecrawl.secretId} `,
   );
   expect(replaceMention(`${draft} updated`, draft, firecrawl.secretId)).toBeNull();
   expect(replaceMention(draft, draft, firecrawl.name)).toBeNull();
@@ -80,7 +80,7 @@ test("an unconfigured secret can be found by ID and its ID appended without repl
   expect(row.secret).toEqual(cloudflare);
   expect(row.configured).toBe(false);
   expect(appendSecretId("Use this record:", row.secret.secretId)).toBe(
-    `Use this record: ${cloudflare.secretId}`,
+    `Use this record: Bitwarden Secrets ID ${cloudflare.secretId}`,
   );
 });
 
