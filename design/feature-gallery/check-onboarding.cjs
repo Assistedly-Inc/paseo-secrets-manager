@@ -18,8 +18,11 @@ async function checkPicker(page) {
   assert.equal(await page.getByText("Your first approved action", { exact: true }).count(), 1);
   assert.equal(await page.getByRole("button", { name: "Stop demo" }).count(), 0);
   await search.fill("");
-  await page.getByRole("button", { name: "Add sample search to draft" }).click();
-  await page.locator(".draft").filter({ hasText: "Paseo plugin documentation" }).waitFor();
+  await page.getByRole("button", { name: "Add Firecrawl record ID to draft" }).click();
+  await page
+    .locator(".draft")
+    .filter({ hasText: "00000000-0000-4000-8000-000000000001" })
+    .waitFor();
   assert.equal(await page.evaluate(() => window.fixtureApprovals.length), 0);
 }
 
@@ -51,7 +54,10 @@ async function checkSetup(page) {
       (img) => img.src.startsWith("data:image/png") && img.complete && img.naturalWidth === 720,
     ),
   );
-  assert.equal(await page.getByRole("button", { name: "Add sample search to draft" }).count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: "Add Firecrawl record ID to draft" }).count(),
+    0,
+  );
   await page.getByRole("button", { name: "Open Firecrawl sign-in / API keys" }).click();
   assert.deepEqual(await page.evaluate(() => window.fixtureLinks), [
     "https://www.firecrawl.dev/app/api-keys",
