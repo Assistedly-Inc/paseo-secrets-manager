@@ -444,6 +444,7 @@ function PickerModes({
       >
         {secretCount !== null && (
           <TextInput
+            autoFocus
             accessibilityLabel="Search Bitwarden secrets by name or ID"
             placeholder={`Search ${secretCount} Secrets`}
             placeholderTextColor={theme.colors.foregroundMuted}
