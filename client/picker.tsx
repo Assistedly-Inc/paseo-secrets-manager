@@ -788,7 +788,12 @@ function ActionLists({
 }) {
   const searching = Boolean(query.trim());
   const showSecrets = connected && !showAppSignIn && searching;
-  const showGuide = !showAppSignIn && !showSecrets && !requested && !firecrawlApproved;
+  const showGuide =
+    (connected || !refreshing) &&
+    !showAppSignIn &&
+    !showSecrets &&
+    !requested &&
+    !firecrawlApproved;
   if (!requested && approved.length === 0 && !showSecrets && !showGuide) return null;
   return (
     <ScrollView
@@ -823,7 +828,13 @@ function ActionLists({
         />
       )}
       {showGuide && (
-        <FirstActionGuide theme={theme} step={guideStep} onDraftSearch={onDraftSearch} />
+        <FirstActionGuide
+          key={connected ? "connected" : "disconnected"}
+          theme={theme}
+          step={guideStep}
+          connected={connected}
+          onDraftSearch={onDraftSearch}
+        />
       )}
       {showSecrets && (
         <SecretButtons

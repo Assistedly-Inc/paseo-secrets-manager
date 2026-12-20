@@ -3,26 +3,32 @@ import { openExternalUrl, type PluginButtonContentProps } from "@getpaseo/plugin
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Button, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  demoStages,
   firecrawlDashboard,
   firecrawlSetupGuide,
   type firstActionStep,
+  walkthroughSteps,
 } from "./first-action-copy.js";
 import { walkthroughStages } from "./walkthrough-media.js";
 
 const stageDurations = [3000, 3000, 3000, 5000];
+const fullWalkthrough = walkthroughSteps(false);
+const connectedWalkthrough = walkthroughSteps(true);
 
 export function FirstActionGuide({
   theme,
   step,
+  connected,
   onDraftSearch,
 }: {
   theme: PluginButtonContentProps["theme"];
   step: ReturnType<typeof firstActionStep>;
+  connected: boolean;
   onDraftSearch(): void;
 }) {
+  const steps = connected ? connectedWalkthrough : fullWalkthrough;
   const [playing, setPlaying] = useState(false);
   const [stage, setStage] = useState(0);
+  const { frame, caption } = steps[stage];
   const [mediaError, setMediaError] = useState(false);
   const [linkError, setLinkError] = useState(false);
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
@@ -56,11 +62,11 @@ export function FirstActionGuide({
   useEffect(() => {
     if (!playing) return;
     const timer = setTimeout(() => {
-      if (stage < demoStages.length - 1) setStage(stage + 1);
+      if (stage < steps.length - 1) setStage(stage + 1);
       else setPlaying(false);
-    }, stageDurations[stage] ?? 3000);
+    }, stageDurations[frame] ?? 3000);
     return () => clearTimeout(timer);
-  }, [playing, stage]);
+  }, [playing, stage, frame, steps.length]);
 
   function start() {
     setStage(0);
@@ -88,7 +94,7 @@ export function FirstActionGuide({
         <View style={{ position: "relative" }}>
           <Image
             accessible={false}
-            source={{ uri: walkthroughStages[stage] }}
+            source={{ uri: walkthroughStages[frame] }}
             resizeMode="contain"
             onError={() => setMediaError(true)}
             style={{ width: "100%", aspectRatio: 720 / 295, borderRadius: 6 }}
@@ -109,9 +115,7 @@ export function FirstActionGuide({
           )}
         </View>
       )}
-      <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "600" }}>
-        {`Step ${stage + 1}: ${demoStages[stage]}`}
-      </Text>
+      <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: "600" }}>{caption}</Text>
       {step === "setup" && (
         <View style={{ gap: 4 }}>
           <Text style={muted}>
