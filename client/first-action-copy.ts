@@ -9,6 +9,14 @@ export const demoStages = [
   "You're authenticated!",
 ] as const;
 
+export function walkthroughSteps(connected: boolean) {
+  const firstFrame = connected ? 1 : 0;
+  return demoStages.slice(firstFrame).map((label, index) => ({
+    frame: firstFrame + index,
+    caption: `Step ${index + 1}: ${label}`,
+  }));
+}
+
 export function firstSearchPrompt() {
   return `Use the configured Bitwarden-backed Firecrawl search to find “${firstSearchQuery}”. Request approval for this query in Secrets & sign-in before running it.`;
 }
