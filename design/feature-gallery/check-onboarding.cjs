@@ -144,20 +144,62 @@ async function checkSetup(page) {
 }
 
 async function checkApproval(page) {
-  await page.goto(`${local}/?scene=firecrawl-review`);
   const approve = page.getByRole("button", { name: "Approve once", exact: true });
+  const deny = page.getByRole("button", { name: "Deny", exact: true });
+  await page.goto(`${local}/?scene=firecrawl-review&missing-query`);
+  await page.getByText("Ask the agent to propose a search query for approval.").waitFor();
+  assert.equal(await approve.isEnabled(), false);
+  assert.equal(await deny.isEnabled(), true);
+  assert.equal(await page.evaluate(() => window.fixtureApprovals.length), 0);
+
+  await page.goto(`${local}/?scene=firecrawl-review`);
   await approve.waitFor();
   const receipt = page.getByText("Firecrawl access approved", { exact: true });
-  await page.getByText("Firecrawl approval needed", { exact: true }).waitFor();
+  await page
+    .getByText("Send this search to Firecrawl? It may use credits.", { exact: true })
+    .waitFor();
   assert.equal(await receipt.count(), 0);
   assert.equal(
     await page.getByText("POST https://api.firecrawl.dev/v2/search", { exact: true }).count(),
     0,
   );
-  assert.equal(await approve.isEnabled(), false);
-  await page.getByRole("button", { name: "Review search query" }).click();
-  await page.getByText("Search query: Paseo plugin documentation").waitFor();
+  assert.equal(await approve.isEnabled(), true);
+  assert.equal(await deny.isEnabled(), true);
+  await deny.hover();
+  assert.equal(await deny.evaluate((el) => getComputedStyle(el).cursor), "pointer");
+  await deny.click();
+  await page.getByText("Denied. No request was sent.", { exact: true }).waitFor();
+  assert.equal(await approve.count(), 0);
+  assert.equal(await page.evaluate(() => window.fixtureApprovals.length), 0);
+  assert.deepEqual(
+    await page.evaluate(() => window.fixtureDenials.map(({ requestId }) => requestId)),
+    ["00000000-0000-4000-8000-000000000005"],
+  );
+  await page.reload();
+  await page.getByText("Paseo plugin documentation", { exact: true }).waitFor();
+  const details = page.getByRole("button", { name: "Technical details" });
+  const endpoint = page.getByText("POST https://api.firecrawl.dev/v2/search", { exact: true });
+  await details.click();
+  await endpoint.waitFor();
+  await details.click();
+  await endpoint.waitFor({ state: "hidden" });
+  const approveBox = await approve.boundingBox();
+  const denyBox = await deny.boundingBox();
+  assert.ok(denyBox.x > approveBox.x);
+  assert.ok(Math.abs(denyBox.y - approveBox.y) < 1);
+  assert.ok(Math.abs(denyBox.width - approveBox.width) < 1);
+  assert.equal(
+    await approve.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(23, 100, 63)",
+  );
+  assert.equal(
+    await deny.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(155, 44, 44)",
+  );
+  await approve.hover();
+  assert.equal(await approve.evaluate((el) => getComputedStyle(el).cursor), "pointer");
   await approve.click();
+  assert.equal(await page.evaluate(() => window.fixtureDenials.length), 0);
   const calls = await page.evaluate(() => window.fixtureApprovals);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].action, "firecrawl-search");
@@ -183,9 +225,11 @@ async function main() {
     await page.route("**/*", (route) =>
       route.request().url().startsWith(`${local}/`) ? route.continue() : route.abort(),
     );
-    await checkPicker(page);
-    await checkRecordInsertion(page);
-    await checkSetup(page);
+    if (!process.argv.includes("--approval-only")) {
+      await checkPicker(page);
+      await checkRecordInsertion(page);
+      await checkSetup(page);
+    }
     await checkApproval(page);
     assert.deepEqual(errors, []);
     console.log("Onboarding browser checks passed (offline fixture).");
