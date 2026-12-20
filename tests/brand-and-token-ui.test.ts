@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
 const picker = readFileSync(new URL("../client/picker.tsx", import.meta.url), "utf8");
+const settings = readFileSync(new URL("../client/connect.tsx", import.meta.url), "utf8");
 const tokenForm = readFileSync(new URL("../client/token-form.tsx", import.meta.url), "utf8");
 const appSignIn = readFileSync(new URL("../client/app-sign-in.tsx", import.meta.url), "utf8");
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
@@ -43,6 +44,16 @@ test("Connect Bitwarden replaces the picker with the setup form, without a neste
   expect(picker.slice(end, picker.indexOf("function BitwardenSearch", end))).toContain(
     "onPress={onConnect}",
   );
+});
+
+test("disconnected Bitwarden surfaces show Connect rather than Retry, even after a load error", () => {
+  for (const surface of [picker, settings]) {
+    expect(surface).toContain('="Connect Bitwarden"');
+    expect(surface).not.toMatch(/retry connection/i);
+  }
+  expect(picker).toContain("Could not read your Bitwarden connection.");
+  expect(settings).toContain("Could not load secrets for this session.");
+  expect(settings).toContain('title="Refresh"');
 });
 
 test("token form stays within panel width and retains the settings dialog", () => {
