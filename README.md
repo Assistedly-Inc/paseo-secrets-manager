@@ -2,7 +2,7 @@
 
 Never let your bots see your secrets!
 
-The plugin keeps credential values out of chats by sharing only Bitwarden Secrets Manager record IDs.
+The plugin keeps credential values out of chats. Use Bitwarden Secrets Manager record IDs or [host-configured 1Password actions](#standalone-1password).
 
 ![Add Bitwarden secrets or authenticate Google, Microsoft, Hubspot and other services without ever revealing secrets or passwords!](https://github.com/Assistedly-Inc/paseo-secrets-manager/blob/main/assets/gallery-app-connected.png)
 
@@ -17,6 +17,35 @@ It's simple to use, too!
   <li>Open **Secrets & sign-in** above the chat box to do either of these:
   <li>**Search Bitwarden secrets** by name or ID. Secret values stay out of chat. If the agent needs to use a configured action, review its destination and approve one use in this chat.
   <li>elect the **Google** or **Microsoft** icon to browse that provider’s apps and sign in through browser consent, if your host offers them. You do not need to connect Bitwarden first. App sign-in does not grant an agent access.
+
+## Standalone 1Password
+
+1Password actions work without Bitwarden, `bws`, or any Bitwarden token or configuration. Configure them on the macOS or Linux machine that runs the Paseo daemon. A chat cannot configure an action or supply a secret reference, credential, or destination.
+
+1. Install the official [1Password CLI](https://www.1password.dev/cli/get-started) (`op` 2.18.0 or later) at an administrator-trusted absolute path. Do not use a wrapper or a binary that agents can modify.
+2. [Create a dedicated 1Password service account](https://www.1password.dev/service-accounts/get-started) with **read items only** on a dedicated vault containing only credentials for these actions. Do not grant write, share, vault creation, or unrelated vault/Environment access. The token is scoped to the vault, not to individual fields. Use an expiry and narrowly scoped credentials at the destination too.
+3. As the daemon user, provision `$PASEO_HOME/plugin-state/onepassword/` (default `~/.paseo/plugin-state/onepassword/`) with mode `0700` and both files below with mode `0600`. Keep this directory outside all agent-accessible workspaces and mounts. Use private regular files, not symlinks.
+   - `service-account-token`: one line containing the service account token, provisioned by your host's secure secret delivery mechanism (prefer an ephemeral protected location when available). The plugin does not save the token for you; it reads this file only after approval and passes the token to the CLI in its child environment, not as a command-line argument. If you persist this file, it contains plaintext: protect it at rest and exclude it from backups, sync, source control, and diagnostics. Never paste the token into a chat, command line, or action configuration.
+   - `actions.json`: a mapping of exact action names to one field and one fixed HTTPS action. Example (all identifiers and URLs are illustrative):
+
+```json
+{
+  "cli": "/opt/homebrew/bin/op",
+  "actions": {
+    "service-status": {
+      "reference": "op://abcdefghijklmnopqrstuvwxyz/0123456789abcdefghijklmnop/api-token",
+      "url": "https://service.example/status",
+      "method": "HEAD"
+    }
+  }
+}
+```
+
+Use the [1Password secret-reference syntax](https://www.1password.dev/cli/secret-reference-syntax) with vault and item IDs and a field ID or unambiguous field name (optionally with a section). Prefer IDs to avoid ambiguity; use nonsensitive labels. Only simple references are supported: no variables, query attributes, or OTP. Configure a text field containing a single printable ASCII bearer credential (no spaces, up to 8192 bytes). Only `HEAD` (default) and `GET` are supported, with no request body, custom headers, URL user info, query, or fragment. Use a read-only endpoint you trust not to log the authorization header. Invalid configuration fails closed.
+
+In a new interactive chat, ask the agent to run the exact action name using 1Password. The agent calls `onepassword_request_approval` with just the action name. Open **Secrets · Approval needed** and review the 1Password field reference, method, and full destination, then select **Approve once** or **Deny**. Approval is tied to this chat and this request; it cannot be saved for later or replayed. Pending requests expire after four minutes. Approval rechecks the binding before `op read`; denial, expiry, and cancellation before execution do not run `op`. Only the configured HTTPS destination receives the credential. The action never follows redirects, ignores response headers and bodies, and returns just the action name and HTTP status (or a generic failure/decision). No persistent receipt or credential value is stored by the plugin.
+
+This integration does not support vault browsing, personal CLI sessions, desktop integration, 1Password Connect, write operations, dynamic inputs, or output extraction. It needs direct access to 1Password and the configured endpoint. It uses a fresh CLI profile with cache and debug logging disabled. Protect the daemon and its credential files from untrusted agents, restrict access to approval RPCs, and do not instrument the daemon to log process environments or HTTP headers. An approved request may already have reached the destination when cancellation or timeout occurs; check before asking for another approval. Rotate/revoke service account tokens in 1Password, and cancel pending work (or stop the daemon) before changing the binary or service account used by this integration.
 
 ## How it works
 

@@ -31,6 +31,7 @@ import { FirstActionGuide } from "./first-action-guide.js";
 import { AppSignIn } from "./app-sign-in.js";
 import { OffButton, SecretRow } from "./secret-row.js";
 import { SpreadsheetShortcut } from "./spreadsheet-browser.js";
+import { OnePasswordReview } from "./onepassword-review.js";
 import { SpreadsheetReview } from "./spreadsheet-review.js";
 import { SecretIdLink } from "./secret-id-link.js";
 import { appendSecretId, secretButtonRows } from "./secret-refs.js";
@@ -276,6 +277,7 @@ function Picker({
         padding: 10,
       }}
     >
+      <OnePasswordReview agentId={agentId} theme={theme} now={now} />
       {editingToken ? (
         <InlineMachineTokenForm
           theme={theme}
