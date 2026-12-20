@@ -31,6 +31,12 @@ test("search and service controls remain at the bottom of the picker", () => {
   expect(modes).toBeGreaterThan(moreServices);
 });
 
+test("the connected Bitwarden picker autofocuses its secret search", () => {
+  expect(picker).toMatch(
+    /\{secretCount !== null && \(\s*<TextInput\s+autoFocus\s+accessibilityLabel="Search Bitwarden secrets by name or ID"/,
+  );
+});
+
 test("Connect Bitwarden replaces the picker with the setup form, without a nested scroll", () => {
   const start = picker.indexOf("function Picker({");
   const end = picker.indexOf("function PickerModes", start);
