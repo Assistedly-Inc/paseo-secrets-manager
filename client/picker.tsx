@@ -24,6 +24,7 @@ import {
 import type { ActionInputs } from "../shared/action-inputs.js";
 import { serviceNames, type LoginProvider } from "../shared/services.js";
 import { ActionRow, type TextColor } from "./action-row.js";
+import { ApprovalDecisions } from "./approval-decisions.js";
 import { firstActionStep } from "./first-action-copy.js";
 import { lightPanelTheme } from "./light-panel.js";
 import { FirstActionGuide } from "./first-action-guide.js";
@@ -624,11 +625,11 @@ function RequestedAction({
 }) {
   return (
     <View style={{ gap: 4 }}>
-      <Text accessibilityLiveRegion="polite" style={foreground}>
-        {target?.auth === "firecrawl-search"
-          ? "Firecrawl approval needed"
-          : `Approval needed by ${new Date(requested.expiresAt).toLocaleTimeString()}`}
-      </Text>
+      {target?.auth !== "firecrawl-search" && (
+        <Text accessibilityLiveRegion="polite" style={foreground}>
+          {`Approval needed by ${new Date(requested.expiresAt).toLocaleTimeString()}`}
+        </Text>
+      )}
       {target ? (
         <ActionRow
           entry={target}
@@ -640,15 +641,19 @@ function RequestedAction({
           approvalAccent={approvalAccent}
           disabled={busy || refreshing}
           onApprove={() => onApprove(target, requested.id, requested.inputs)}
+          onDeny={onDismiss}
+          denyDisabled={busy}
           onAddId={onAddSecretId}
           credentialNames={credentialNames}
           linkColor={linkColor}
           key={requested.id}
         />
       ) : (
-        <Text style={muted}>Requested: {requested.action} · Not available for approval</Text>
+        <>
+          <Text style={muted}>Requested: {requested.action} · Not available for approval</Text>
+          <ApprovalDecisions denyDisabled={busy} onDeny={onDismiss} />
+        </>
       )}
-      <Button title="Deny" disabled={busy} onPress={onDismiss} />
     </View>
   );
 }

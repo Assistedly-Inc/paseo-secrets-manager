@@ -1,7 +1,7 @@
 /* oxlint-disable react-perf/jsx-no-new-function-as-prop, react-perf/jsx-no-new-object-as-prop */
 import { useRpc, useSubscription, type PluginButtonContentProps } from "@getpaseo/plugin/client";
 import { useEffect, useState } from "react";
-import { Button, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import type { z } from "zod";
 import {
   spreadsheetRequest,
@@ -9,6 +9,7 @@ import {
   decideSpreadsheetRequest,
 } from "../shared/contracts.js";
 
+import { ApprovalDecisions } from "./approval-decisions.js";
 import { spreadsheetDisclosure } from "./spreadsheet-browser.js";
 
 export function SpreadsheetReview({
@@ -81,8 +82,12 @@ export function SpreadsheetReview({
       <Text style={{ color: theme.colors.foregroundMuted }}>
         This approval will share the names and IDs with the chat agent.
       </Text>
-      <Button title="Approve once" disabled={busy} onPress={() => void review(true)} />
-      <Button title="Deny" disabled={busy} onPress={() => void review(false)} />
+      <ApprovalDecisions
+        approveDisabled={busy}
+        denyDisabled={busy}
+        onApprove={() => void review(true)}
+        onDeny={() => void review(false)}
+      />
       {message && (
         <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.foreground }}>
           {message}

@@ -6,6 +6,7 @@ export const useSubscription = () => {};
 export const openExternalUrl = async (url) => window.fixtureLinks.push(url);
 window.fixtureLinks = [];
 window.fixtureApprovals = [];
+window.fixtureDenials = [];
 const scene = new URLSearchParams(location.search).get("scene") || "review";
 export { scene };
 const id = "00000000-0000-4000-8000-000000000001";
@@ -51,17 +52,21 @@ const firecrawl = {
 };
 const withFirecrawl = scene === "onboarding" || scene === "firecrawl-review";
 function fixtureRequest() {
+  if (window.fixtureDenials.length > 0) return null;
   const pending = { id: "00000000-0000-4000-8000-000000000005", action, revision, expiresAt };
   if (scene === "firecrawl-review" && window.fixtureApprovals.length === 0) {
-    return {
-      ...pending,
-      action: firecrawl.action,
-      inputs: { query: "Paseo plugin documentation" },
-    };
+    const query = new URLSearchParams(location.search).has("missing-query")
+      ? {}
+      : { inputs: { query: "Paseo plugin documentation" } };
+    return { ...pending, action: firecrawl.action, ...query };
   }
   return scene === "review" ? pending : null;
 }
 const responses = {
+  "bitwarden.requests.deny": (input) => {
+    window.fixtureDenials.push(input);
+    return { denied: true };
+  },
   "bitwarden.approvals.add": (input) => {
     window.fixtureApprovals.push(input);
     return { expiresAt };

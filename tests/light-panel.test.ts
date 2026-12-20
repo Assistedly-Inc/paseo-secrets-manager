@@ -49,3 +49,10 @@ test("picker paints the light background for the whole panel", () => {
   expect(picker).toContain("backgroundColor: theme.colors.surface0");
   expect(picker).toContain("theme={lightPanelTheme(props.theme)}");
 });
+
+test.each([colors.statusSuccess, colors.statusDanger])(
+  "white approval button text meets WCAG AA on %s",
+  (fill) => {
+    expect(contrast(colors.accentForeground, fill)).toBeGreaterThanOrEqual(4.5);
+  },
+);
