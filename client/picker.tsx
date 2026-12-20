@@ -311,7 +311,6 @@ function Picker({
             theme={theme}
             refreshing={refreshing}
             loadError={loadError}
-            onRetry={refreshSecrets}
             connected={connected}
           />
           {
@@ -555,7 +554,6 @@ function BitwardenSearch({
   theme,
   refreshing,
   loadError,
-  onRetry,
   connected,
 }: {
   appSignIn: boolean;
@@ -564,7 +562,6 @@ function BitwardenSearch({
   theme: PluginButtonContentProps["theme"];
   refreshing: boolean;
   loadError: boolean;
-  onRetry(): Promise<void>;
   connected: boolean;
 }) {
   if (appSignIn || target?.auth === "firecrawl-search" || firecrawlApproved) return null;
@@ -577,7 +574,6 @@ function BitwardenSearch({
           foreground={{ color: theme.colors.foreground }}
           refreshing={refreshing}
           loadError={loadError}
-          onRetry={onRetry}
         />
       )}
     </View>
@@ -588,21 +584,14 @@ function ConnectionStatus({
   foreground,
   refreshing,
   loadError,
-  onRetry,
 }: {
   foreground: { color: string };
   refreshing: boolean;
   loadError: boolean;
-  onRetry(): void;
 }) {
   if (refreshing) return <Text style={foreground}>Loading Bitwarden…</Text>;
   if (!loadError) return null;
-  return (
-    <View style={{ gap: 8 }}>
-      <Text style={foreground}>Could not read your Bitwarden connection.</Text>
-      <Button title="Retry connection" onPress={onRetry} />
-    </View>
-  );
+  return <Text style={foreground}>Could not read your Bitwarden connection.</Text>;
 }
 
 function RequestedAction({

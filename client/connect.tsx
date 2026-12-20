@@ -76,9 +76,6 @@ export function BitwardenSettings({ theme, host }: PluginSurfaceProps) {
             disabled={busy}
             onPress={() => setTokenDialogOpen(true)}
           />
-          {message ? (
-            <Button title="Retry connection" disabled={busy} onPress={() => void refresh()} />
-          ) : null}
         </View>
       ) : (
         <View style={card}>
