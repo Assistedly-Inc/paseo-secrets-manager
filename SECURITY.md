@@ -10,3 +10,6 @@ Zapier MCP sign-in uses a private host-provisioned server token, which may allow
 
 
 The Secrets spreadsheet browser sends a fixed, read-only Google Drive `files.list` request only after the client approves that page. It uses a named OneCLI agent and its existing grants, validates TLS, rejects remote plaintext proxies, never follows redirects or falls back to a direct Drive request, and discards raw errors. Names and IDs shown in the browser are not sent to the chat agent. An explicitly approved agent-tool request is separate and returns metadata to that agent. As with other plugin approvals, trust clients authorized to invoke plugin endpoints.
+
+
+Standalone 1Password uses the official `op read` command with a dedicated read-only service account. Its token file and configuration are private daemon state, separate from Bitwarden. Approvals are single-use and bound to the chat and the host-configured field, HTTPS URL, and method. The destination receives the field as an authorization header; only its HTTP status is returned. Preserve the trusted-host and client/RPC boundaries above and follow the [1Password setup and limitations](README.md#standalone-1password).

@@ -35,6 +35,7 @@ import {
   spreadsheetSignal,
 } from "./server/spreadsheets.js";
 import { listSpreadsheetsInput } from "./shared/spreadsheets.js";
+import { registerOnePassword } from "./server/onepassword-tools.js";
 import { TokenSubmissions } from "./server/token-submissions.js";
 
 const contribute: PluginServerContribution = (server) => {
@@ -167,6 +168,7 @@ const contribute: PluginServerContribution = (server) => {
   });
   const tools = [
     ...bitwardenAgentTools(approvals),
+    registerOnePassword(server, lifetime.signal),
     appAuthenticationTool(directory, lifetime.signal),
     defineAgentTool({
       name: "list_google_spreadsheets",

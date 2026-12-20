@@ -8,6 +8,7 @@ import { SecretsApprovalIcon, SecretsKeyIcon } from "./client/connection-icon.js
 import { BitwardenSettings } from "./client/connect.js";
 import { BitwardenMention } from "./client/mention.js";
 import { BitwardenPicker } from "./client/picker.js";
+import { onePasswordPending } from "./shared/onepassword.js";
 import { pendingRequests, spreadsheetRequests } from "./shared/contracts.js";
 
 export default function contribute(client: PluginClientContext) {
@@ -34,7 +35,7 @@ export default function contribute(client: PluginClientContext) {
       label,
       title: needsApproval
         ? label
-        : "See the first-action guide, search Bitwarden secrets, or sign in to apps",
+        : "See the first-action guide, review secret actions, search Bitwarden secrets, or sign in to apps",
       icon: needsApproval ? SecretsApprovalIcon : SecretsKeyIcon,
     };
   }
@@ -48,20 +49,36 @@ export default function contribute(client: PluginClientContext) {
   }
   let bitwardenPending: string[] = [];
   let spreadsheetPending: string[] = [];
-  function updateBoth() {
-    updatePending([...bitwardenPending, ...spreadsheetPending]);
+  let onePasswordPendingAgents: string[] = [];
+  function updateAll() {
+    updatePending([...bitwardenPending, ...spreadsheetPending, ...onePasswordPendingAgents]);
   }
+  const onePasswordSubscription = client.subscribe(
+    onePasswordPending,
+    {},
+    ({ agentIds }) => {
+      onePasswordPendingAgents = agentIds;
+      updateAll();
+    },
+    {
+      onClosed: () => {
+        onePasswordPendingAgents = [];
+        updateAll();
+      },
+    },
+  );
+  void onePasswordSubscription.ready.catch(() => undefined);
   const spreadsheetSubscription = client.subscribe(
     spreadsheetRequests,
     {},
     ({ agentIds }) => {
       spreadsheetPending = agentIds;
-      updateBoth();
+      updateAll();
     },
     {
       onClosed: () => {
         spreadsheetPending = [];
-        updateBoth();
+        updateAll();
       },
     },
   );
@@ -71,12 +88,12 @@ export default function contribute(client: PluginClientContext) {
     {},
     ({ agentIds }) => {
       bitwardenPending = agentIds;
-      updateBoth();
+      updateAll();
     },
     {
       onClosed: () => {
         bitwardenPending = [];
-        updateBoth();
+        updateAll();
       },
     },
   );
@@ -126,6 +143,7 @@ export default function contribute(client: PluginClientContext) {
   return () => {
     pendingSubscription();
     spreadsheetSubscription();
+    onePasswordSubscription();
     removeMention();
     lifetime.abort();
     for (const id of pills.keys()) remove(id);
