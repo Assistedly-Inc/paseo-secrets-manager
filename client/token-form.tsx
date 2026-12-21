@@ -8,6 +8,7 @@ import type { z } from "zod";
 import { beginMachineToken, saveMachineToken } from "../shared/contracts.js";
 import { sealBytes } from "../shared/sealing.js";
 import { setConnectionStatus } from "./connection-status.js";
+import { FirstActionHelp } from "./first-action-help.js";
 
 const secretsManagerUrl = "https://vault.bitwarden.com/#/sm";
 const tokenPrompt = "2. Paste your access token";
@@ -44,6 +45,7 @@ function MachineTokenForm({
   const [busy, setBusy] = useState(false);
   const [hasToken, setHasToken] = useState(false);
   const [error, setError] = useState(false);
+  const [helpDismissed, setHelpDismissed] = useState(false);
   const [focused, setFocused] = useState(false);
   const [linkError, setLinkError] = useState(false);
   const { colors } = theme;
@@ -68,6 +70,7 @@ function MachineTokenForm({
     clear();
     setBusy(true);
     setError(false);
+    setHelpDismissed(false);
     let saved: SavedSecrets;
     try {
       const ticket = await begin({});
@@ -210,6 +213,9 @@ function MachineTokenForm({
             Could not connect. Check the token and the host’s bws setup.
           </Text>
         ) : null}
+        {inline && error && !helpDismissed && (
+          <FirstActionHelp theme={theme} onDismiss={() => setHelpDismissed(true)} />
+        )}
       </View>
     </>
   );

@@ -25,7 +25,8 @@ import type { ActionInputs } from "../shared/action-inputs.js";
 import { serviceNames, type LoginProvider } from "../shared/services.js";
 import { ActionRow, type TextColor } from "./action-row.js";
 import { ApprovalDecisions } from "./approval-decisions.js";
-import { firstActionStep } from "./first-action-copy.js";
+import { firstActionStep, guidedApprovalFailed } from "./first-action-copy.js";
+import { FirstActionHelp } from "./first-action-help.js";
 import { lightPanelTheme } from "./light-panel.js";
 import { FirstActionGuide } from "./first-action-guide.js";
 import { AppSignIn } from "./app-sign-in.js";
@@ -102,6 +103,8 @@ function Picker({
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [guidedApproval, setGuidedApproval] =
+    useState<Parameters<typeof guidedApprovalFailed>[0]>(null);
   const [now, setNow] = useState(Date.now);
   // Refresh immediately when a request arrives, with polling as a fallback.
   const [requestNotice, setRequestNotice] = useState(false);
@@ -243,15 +246,23 @@ function Picker({
     inputs?: ActionInputs,
   ) {
     const { secretId, action, revision } = entry;
+    const guided = Boolean(requestId) && entry === firstEntry;
+    setGuidedApproval(null);
     perform(async () => {
-      await grant({
-        agentId,
-        secretId,
-        action,
-        revision,
-        ...(requestId ? { requestId } : {}),
-        ...(inputs ? { inputs } : {}),
-      });
+      try {
+        const { expiresAt } = await grant({
+          agentId,
+          secretId,
+          action,
+          revision,
+          ...(requestId ? { requestId } : {}),
+          ...(inputs ? { inputs } : {}),
+        });
+        if (guided) setGuidedApproval({ secretId, action, expiresAt });
+      } catch (error) {
+        if (guided) setGuidedApproval("rejected");
+        throw error;
+      }
       if (entry.auth !== "firecrawl-search") {
         setMessage(
           requestId
@@ -341,6 +352,7 @@ function Picker({
               onDismiss={() =>
                 requested &&
                 perform(async () => {
+                  setGuidedApproval(null);
                   const { denied } = await dismiss({ agentId, requestId: requested.id });
                   setMessage(
                     denied
@@ -372,6 +384,9 @@ function Picker({
               {message}
             </Text>
           ) : null}
+          {!showAppSignIn && guidedApprovalFailed(guidedApproval, approved) && (
+            <FirstActionHelp theme={theme} onDismiss={() => setGuidedApproval(null)} />
+          )}
           {moreOpen && (
             <View style={{ height: 44, zIndex: 1 }}>
               <AppSignIn
