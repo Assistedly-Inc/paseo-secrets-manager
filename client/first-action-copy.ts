@@ -40,3 +40,30 @@ export function firstActionStep({
     ? "ready"
     : "setup";
 }
+
+interface GuidedReceipt {
+  secretId: string;
+  action: string;
+  expiresAt: number;
+}
+
+export function guidedApprovalFailed(
+  attempt: GuidedReceipt | "rejected" | null,
+  receipts: readonly (GuidedReceipt & {
+    used?: boolean;
+    outcome?: number | "in-flight" | "no-result";
+  })[],
+) {
+  if (attempt === "rejected") return true;
+  if (!attempt) return false;
+  // Match the receipt from this approval, not an older attempt for the same action.
+  const receipt = receipts.find(
+    ({ secretId, action, expiresAt }) =>
+      secretId === attempt.secretId && action === attempt.action && expiresAt === attempt.expiresAt,
+  );
+  if (!receipt?.used) return false;
+  const { outcome } = receipt;
+  return (
+    outcome === "no-result" || (typeof outcome === "number" && (outcome < 200 || outcome >= 300))
+  );
+}
