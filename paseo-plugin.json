@@ -1,7 +1,7 @@
 {
   "id": "bitwarden",
   "name": "Passwords & Secrets Vault",
-  "description": "Don’t let bots see your secrets: sign in to supported apps in your browser and approve Bitwarden credential use without sharing secret values in chat.",
+  "description": "Review the destination and approve one Paseo agent action with a Bitwarden credential without putting the API key or password in chat.",
   "icon": "assets/icon.png",
   "media": [
     "assets/gallery-review.png",
