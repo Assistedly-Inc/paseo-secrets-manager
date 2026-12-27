@@ -1,17 +1,24 @@
 // Native controls use inline styles and handlers.
 /* oxlint-disable react-perf/jsx-no-new-object-as-prop, react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop */
-import { openExternalUrl, useRpc, type PluginHostProps } from "@getpaseo/plugin/client";
+import {
+  openExternalUrl,
+  useRpc,
+  useSubscription,
+  type PluginHostProps,
+} from "@getpaseo/plugin/client";
 import { Modal, TextInput } from "@getpaseo/plugin/client/ui";
 import { useRef, useState } from "react";
 import { Pressable, Text, type TextInput as NativeTextInput, View } from "react-native";
 import type { z } from "zod";
-import { beginMachineToken, saveMachineToken } from "../shared/contracts.js";
+import { beginMachineToken, pendingRequests, saveMachineToken } from "../shared/contracts.js";
 import { sealBytes } from "../shared/sealing.js";
 import { setConnectionStatus } from "./connection-status.js";
 import { FirstActionHelp } from "./first-action-help.js";
 
 const secretsManagerUrl = "https://vault.bitwarden.com/#/sm";
 const tokenPrompt = "2. Paste your access token";
+const emptySubscriptionInput = {};
+function ignorePending() {}
 
 type SavedSecrets = z.output<typeof saveMachineToken.output>["secrets"];
 
@@ -37,6 +44,13 @@ function MachineTokenForm({
   onClose,
   inline = false,
 }: TokenDialogProps & { inline?: boolean }) {
+  // Token submission requires an acknowledged Bitwarden session on the host.
+  const { status: sessionStatus } = useSubscription(
+    pendingRequests,
+    emptySubscriptionInput,
+    ignorePending,
+  );
+  const sessionReady = sessionStatus === "live";
   const begin = useRpc(beginMachineToken);
   const save = useRpc(saveMachineToken);
   const input = useRef<NativeTextInput>(null);
@@ -49,7 +63,7 @@ function MachineTokenForm({
   const [focused, setFocused] = useState(false);
   const [linkError, setLinkError] = useState(false);
   const { colors } = theme;
-  const goDisabled = busy || !hasToken;
+  const goDisabled = busy || !hasToken || !sessionReady;
   const foreground = { color: colors.foreground, fontSize: 14, lineHeight: 22 };
 
   function openMachineAccounts() {
@@ -64,7 +78,7 @@ function MachineTokenForm({
   }
 
   async function connect() {
-    if (saving.current || !value.current.trim()) return;
+    if (!sessionReady || saving.current || !value.current.trim()) return;
     saving.current = true;
     const bytes = new TextEncoder().encode(value.current.trim());
     clear();
@@ -208,6 +222,11 @@ function MachineTokenForm({
             <Text style={{ color: colors.foregroundMuted }}>Cancel</Text>
           </Pressable>
         </View>
+        {(sessionStatus === "closed" || sessionStatus === "error") && (
+          <Text accessibilityLiveRegion="polite" style={foreground}>
+            The Bitwarden session is unavailable. Close and reopen this form to reconnect.
+          </Text>
+        )}
         {error ? (
           <Text accessibilityLiveRegion="polite" style={foreground}>
             Could not connect. Check the token and the host’s bws setup.
