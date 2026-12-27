@@ -86,3 +86,11 @@ test("Google sign-in keeps its capabilities without the app sign-in heading", ()
   expect(appSignIn).toContain("signIn({ app: route.app, checkOnly })");
   expect(picker).toContain("<SpreadsheetShortcut");
 });
+
+test("token submission waits for an acknowledged Bitwarden session", () => {
+  expect(tokenForm).toMatch(/useSubscription\(\s*pendingRequests,/);
+  expect(tokenForm).toContain('const sessionReady = sessionStatus === "live";');
+  expect(tokenForm).toContain("const goDisabled = busy || !hasToken || !sessionReady;");
+  expect(tokenForm).toMatch(/async function connect\(\) \{\s*if \(!sessionReady \|\|/);
+  expect(tokenForm).toContain("onSubmitEditing={connect}");
+});
